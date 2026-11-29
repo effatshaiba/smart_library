@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:smart_library/services/supabase_service.dart';
@@ -379,6 +381,34 @@ class _AddBookScreenState extends State<AddBookScreen> {
     setState(() => _isSaving = true);
 
     try {
+      // 1. Verify Admin privilege: Only administrator can add books
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser != null) {
+        try {
+          final userDoc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(currentUser.uid)
+              .get();
+          final role =
+              (userDoc.data()?['role'] ?? '').toString().toLowerCase().trim();
+          if (role.isNotEmpty && role != 'admin') {
+            if (!mounted) return;
+            setState(() => _isSaving = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Access Denied: Only administrators have permission to add books.',
+                ),
+                backgroundColor: Colors.red,
+              ),
+            );
+            return;
+          }
+        } catch (authErr) {
+          debugPrint('Role verification check: $authErr');
+        }
+      }
+
       // Check for duplicate ISBN if provided
       if (isbn.isNotEmpty) {
         final isbnExists = await SupabaseService.checkIsbnExists(isbn);
