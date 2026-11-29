@@ -1,13 +1,53 @@
 import 'package:flutter/material.dart';
-import 'changepassword.dart';
 import 'book_catalog_admin.dart';
 import 'circulation.dart';
 import 'admin_profile.dart';
 import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
+import 'services/user_session_service.dart';
+import 'widgets/dashboard_welcome_header.dart';
 
-class AdminDashboard extends StatelessWidget {
+class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
+
+  @override
+  State<AdminDashboard> createState() => _AdminDashboardState();
+}
+
+class _AdminDashboardState extends State<AdminDashboard> {
+  String _adminName = 'Admin';
+  String _adminSubtitle = 'Librarian Admin • Central Campus';
+  String _initials = 'AD';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAdminData();
+  }
+
+  Future<void> _loadAdminData() async {
+    final profile = await UserSessionService.getCurrentUserProfile();
+    if (profile != null && mounted) {
+      final name = (profile['fullName'] ?? profile['name'] ?? '').toString().trim();
+      final libraryName = (profile['libraryName'] ?? '').toString().trim();
+      final staffId = (profile['staffId'] ?? '').toString().trim();
+
+      setState(() {
+        if (name.isNotEmpty) {
+          _adminName = name;
+          _initials = UserSessionService.getInitials(_adminName, fallback: 'AD');
+        }
+
+        if (libraryName.isNotEmpty && staffId.isNotEmpty) {
+          _adminSubtitle = '$libraryName • Staff #$staffId';
+        } else if (libraryName.isNotEmpty) {
+          _adminSubtitle = '$libraryName • Admin';
+        } else if (staffId.isNotEmpty) {
+          _adminSubtitle = 'Librarian Admin • Staff #$staffId';
+        }
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,13 +55,23 @@ class AdminDashboard extends StatelessWidget {
       backgroundColor: Colors.blue.shade50,
       appBar: AppBar(
         automaticallyImplyLeading: false, // Root screen - no back button
-        title: Text('SMART LIBRARY\nADMIN DASHBOARD', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.blue.shade900)),
+        title: Text(
+          'SMART LIBRARY\nADMIN DASHBOARD',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: Colors.blue.shade900,
+          ),
+        ),
         backgroundColor: Colors.white,
         actions: [
           IconButton(
             icon: const Icon(Icons.dark_mode_outlined, color: Colors.grey),
             onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings')));
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings')),
+              );
             },
           ),
           IconButton(
@@ -39,32 +89,19 @@ class AdminDashboard extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            InkWell(
-              onTap: () {
-                Navigator.push(
+            // Dynamic Reusable Welcome Header Card
+            DashboardWelcomeHeader(
+              name: _adminName,
+              subtitle: _adminSubtitle,
+              initials: _initials,
+              onTap: () async {
+                await Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const ChangePasswordScreen()),
+                  MaterialPageRoute(builder: (context) => const AdminProfileScreen()),
                 );
+                // Refresh profile data if updated in profile screen
+                _loadAdminData();
               },
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-                child: Row(
-                  children: [
-                    CircleAvatar(radius: 24, backgroundColor: Colors.blue.shade100, child: const Text('DV')),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Welcome back, Dr. Vance', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                          Text('Librarian Admin • Central Campus', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
             const SizedBox(height: 16),
             GridView.count(
@@ -131,7 +168,11 @@ class AdminDashboard extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.grey.shade200)),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,

@@ -102,13 +102,16 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       }
 
       await userCredential.user?.updateDisplayName(_nameController.text.trim());
+      await userCredential.user?.reload();
 
       final firestore = FirebaseFirestore.instance;
 
       // Prepare role-specific profile payload for Firestore
       final Map<String, dynamic> profileData = {
         'uid': uid,
+        'name': _nameController.text.trim(),
         'fullName': _nameController.text.trim(),
+        'displayName': _nameController.text.trim(),
         'email': _emailController.text.trim(),
         'role': _isAdmin ? 'admin' : 'member',
         'createdAt': FieldValue.serverTimestamp(),

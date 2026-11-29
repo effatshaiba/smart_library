@@ -5,9 +5,50 @@ import 'member_borrowing_history.dart';
 import 'placeholder_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/shared/notifications_screen.dart';
+import 'services/user_session_service.dart';
 
-class MemberProfileScreen extends StatelessWidget {
+class MemberProfileScreen extends StatefulWidget {
   const MemberProfileScreen({super.key});
+
+  @override
+  State<MemberProfileScreen> createState() => _MemberProfileScreenState();
+}
+
+class _MemberProfileScreenState extends State<MemberProfileScreen> {
+  String _name = 'Member';
+  String _email = 'member@smartlibrary.edu';
+  String _studentId = '';
+  String _department = '';
+  String _phone = '+880 1812 345678';
+  String _initials = 'MB';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMemberProfile();
+  }
+
+  Future<void> _loadMemberProfile() async {
+    final profile = await UserSessionService.getCurrentUserProfile();
+    if (profile != null && mounted) {
+      final name = (profile['fullName'] ?? profile['name'] ?? '').toString().trim();
+      final email = (profile['email'] ?? '').toString().trim();
+      final studentId = (profile['studentId'] ?? '').toString().trim();
+      final department = (profile['department'] ?? '').toString().trim();
+      final phone = (profile['phone'] ?? '').toString().trim();
+
+      setState(() {
+        if (name.isNotEmpty) {
+          _name = name;
+          _initials = UserSessionService.getInitials(_name, fallback: 'MB');
+        }
+        if (email.isNotEmpty) _email = email;
+        if (studentId.isNotEmpty) _studentId = studentId;
+        if (department.isNotEmpty) _department = department;
+        if (phone.isNotEmpty) _phone = phone;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -80,7 +121,7 @@ class MemberProfileScreen extends StatelessWidget {
                         radius: 40,
                         backgroundColor: Colors.blue.shade100,
                         child: Text(
-                          'ER',
+                          _initials,
                           style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.bold,
@@ -105,7 +146,7 @@ class MemberProfileScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Elena Rostova',
+                    _name,
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
@@ -114,7 +155,7 @@ class MemberProfileScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'elena.rostova@smuct.edu.bd',
+                    _email,
                     style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
@@ -130,7 +171,7 @@ class MemberProfileScreen extends StatelessWidget {
                         Icon(Icons.circle, size: 8, color: Colors.blue.shade700),
                         const SizedBox(width: 6),
                         Text(
-                          'Active Member #4092',
+                          _studentId.isNotEmpty ? 'Active Member #$_studentId' : 'Active Member',
                           style: TextStyle(
                             color: Colors.blue.shade700,
                             fontWeight: FontWeight.bold,

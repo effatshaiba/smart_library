@@ -5,9 +5,50 @@ import 'member_profile.dart';
 import 'book_reservation_member.dart';
 import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
+import 'services/user_session_service.dart';
+import 'widgets/dashboard_welcome_header.dart';
 
-class MemberDashboardScreen extends StatelessWidget {
+class MemberDashboardScreen extends StatefulWidget {
   const MemberDashboardScreen({super.key});
+
+  @override
+  State<MemberDashboardScreen> createState() => _MemberDashboardScreenState();
+}
+
+class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
+  String _memberName = 'Member';
+  String _memberSubtitle = 'Member • Active';
+  String _initials = 'MB';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMemberData();
+  }
+
+  Future<void> _loadMemberData() async {
+    final profile = await UserSessionService.getCurrentUserProfile();
+    if (profile != null && mounted) {
+      final name = (profile['fullName'] ?? profile['name'] ?? '').toString().trim();
+      final studentId = (profile['studentId'] ?? '').toString().trim();
+      final dept = (profile['department'] ?? '').toString().trim();
+
+      setState(() {
+        if (name.isNotEmpty) {
+          _memberName = name;
+          _initials = UserSessionService.getInitials(_memberName, fallback: 'MB');
+        }
+
+        if (studentId.isNotEmpty && dept.isNotEmpty) {
+          _memberSubtitle = 'ID: $studentId • $dept';
+        } else if (studentId.isNotEmpty) {
+          _memberSubtitle = 'Member #$studentId • Active';
+        } else if (dept.isNotEmpty) {
+          _memberSubtitle = '$dept • Active';
+        }
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,103 +95,47 @@ class MemberDashboardScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Welcome Profile Card
-            InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () {
-                Navigator.push(
+            // Dynamic Welcome Profile Card
+            DashboardWelcomeHeader(
+              name: _memberName,
+              subtitle: _memberSubtitle,
+              initials: _initials,
+              showActiveIndicator: true,
+              onTap: () async {
+                await Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const MemberProfileScreen()),
                 );
+                _loadMemberData();
               },
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    Stack(
-                      children: [
-                        CircleAvatar(
-                          radius: 28,
-                          backgroundColor: Colors.blue.shade100,
-                          child: Text(
-                            'ER',
-                            style: TextStyle(
-                              color: Colors.blue.shade900,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 0,
-                          right: 0,
-                          child: Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: Colors.cyan,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 2),
-                            ),
-                          ),
-                        ),
-                      ],
+              trailing: InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const PlaceholderScreen(title: 'Digital Patron Pass'),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Welcome back, Elena',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: Colors.blue.shade900,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.blue.shade50,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              'Member #4092 • Active',
-                              style: TextStyle(
-                                color: Colors.blue.shade700,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () {
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Digital Patron Pass')));
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          children: [
-                            Icon(Icons.qr_code_2, color: Colors.blue.shade800, size: 24),
-                            Text('Pass', style: TextStyle(fontSize: 10, color: Colors.blue.shade800, fontWeight: FontWeight.bold)),
-                          ],
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(Icons.qr_code_2, color: Colors.blue.shade800, size: 24),
+                      Text(
+                        'Pass',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Colors.blue.shade800,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
