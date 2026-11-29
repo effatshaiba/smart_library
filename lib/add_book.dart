@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -352,9 +353,24 @@ class _AddBookScreenState extends State<AddBookScreen> {
       parsedYear = int.tryParse(yearText);
       if (parsedYear == null ||
           parsedYear < 1000 ||
-          parsedYear > DateTime.now().year) {
+          parsedYear > DateTime.now().year + 1) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Enter a valid publication year')),
+        );
+        return;
+      }
+    }
+
+    // Validate ISBN format if provided
+    final isbn = _isbnController.text.trim();
+    if (isbn.isNotEmpty) {
+      final cleanIsbn = isbn.replaceAll(RegExp(r'[-\s]'), '');
+      if (cleanIsbn.length != 10 && cleanIsbn.length != 13) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please enter a valid 10 or 13-digit ISBN format.'),
+            backgroundColor: Colors.red,
+          ),
         );
         return;
       }
@@ -363,8 +379,23 @@ class _AddBookScreenState extends State<AddBookScreen> {
     setState(() => _isSaving = true);
 
     try {
+      // Check for duplicate ISBN if provided
+      if (isbn.isNotEmpty) {
+        final isbnExists = await SupabaseService.checkIsbnExists(isbn);
+        if (isbnExists) {
+          if (!mounted) return;
+          setState(() => _isSaving = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('A book with ISBN "$isbn" already exists in the catalog.'),
+              backgroundColor: Colors.red.shade700,
+            ),
+          );
+          return;
+        }
+      }
+
       String? coverImageUrl;
-      var coverUploadFailed = false;
       if (_coverImageBytes != null && _coverImage != null) {
         final name = _coverImage!.name;
         final extensionIndex = name.lastIndexOf('.');
@@ -377,30 +408,28 @@ class _AddBookScreenState extends State<AddBookScreen> {
             extension,
           );
         } catch (e, stackTrace) {
-          coverUploadFailed = true;
-          debugPrint('Book cover upload failed: $e\n$stackTrace');
+          debugPrint('Book cover upload to storage failed: $e\n$stackTrace');
         }
+
+        // Fallback: If storage upload returns null, encode as Base64 data URI so image is preserved
         if (coverImageUrl == null) {
-          coverUploadFailed = true;
-          debugPrint(
-            'Book cover upload returned no URL. Check the Supabase '
-            '"book-covers" bucket and its upload policies.',
-          );
+          final base64String = base64Encode(_coverImageBytes!);
+          coverImageUrl = 'data:image/$extension;base64,$base64String';
         }
       }
 
       final bookData = <String, dynamic>{
         'title': _titleController.text.trim(),
         'author': _authorController.text.trim(),
-        'isbn': _isbnController.text.trim(),
-        'publisher': _publisherController.text.trim(),
+        'isbn': isbn.isEmpty ? null : isbn,
+        'publisher': _publisherController.text.trim().isEmpty ? null : _publisherController.text.trim(),
         'category': _selectedCategory,
-        'publication_year': parsedYear ?? yearText,
+        'publication_year': parsedYear?.toString() ?? (yearText.isEmpty ? null : yearText),
         'total_copies': copies,
         'available_copies': copies,
         'circulation': 0,
         'shelf_number': _shelfController.text.trim(),
-        'description': _descriptionController.text.trim(),
+        'description': _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
       };
       if (coverImageUrl != null) {
         bookData['cover_image_url'] = coverImageUrl;
@@ -415,14 +444,9 @@ class _AddBookScreenState extends State<AddBookScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            coverUploadFailed
-                ? 'Book saved, but the cover could not be uploaded.'
-                : 'Book saved successfully!',
-          ),
-          backgroundColor:
-              coverUploadFailed ? Colors.orange.shade800 : Colors.green,
+        const SnackBar(
+          content: Text('Book added to catalog successfully!'),
+          backgroundColor: Colors.green,
         ),
       );
 
@@ -430,10 +454,18 @@ class _AddBookScreenState extends State<AddBookScreen> {
     } catch (e) {
       if (!mounted) return;
 
+      final errorMsg = e.toString();
+      String displayError = 'Failed to save book: $errorMsg';
+      if (errorMsg.contains('public.books') || errorMsg.contains('PGRST205')) {
+        displayError =
+            'Supabase table "books" not found. Please run "supabase_schema.sql" in your Supabase SQL Editor.';
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to save book: $e'),
-          backgroundColor: Colors.red,
+          content: Text(displayError),
+          backgroundColor: Colors.red.shade700,
+          duration: const Duration(seconds: 5),
         ),
       );
     } finally {
@@ -532,9 +564,18 @@ class _AddBookScreenState extends State<AddBookScreen> {
 
                     _buildTextField(
                       label: 'ISBN',
-                      hint: 'Enter ISBN number',
+                      hint: 'Enter ISBN number (optional)',
                       controller: _isbnController,
                       icon: Icons.qr_code,
+                      validator: (value) {
+                        if (value != null && value.trim().isNotEmpty) {
+                          final clean = value.replaceAll(RegExp(r'[-\s]'), '');
+                          if (clean.length != 10 && clean.length != 13) {
+                            return 'Enter a valid 10 or 13-digit ISBN';
+                          }
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 18),
 
