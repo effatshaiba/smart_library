@@ -456,9 +456,12 @@ class _AddBookScreenState extends State<AddBookScreen> {
 
       final errorMsg = e.toString();
       String displayError = 'Failed to save book: $errorMsg';
-      if (errorMsg.contains('public.books') || errorMsg.contains('PGRST205')) {
+      if (errorMsg.contains('PGRST205') || errorMsg.contains('Could not find the table')) {
         displayError =
             'Supabase table "books" not found. Please run "supabase_schema.sql" in your Supabase SQL Editor.';
+      } else if (errorMsg.contains('42501') || errorMsg.contains('permission denied')) {
+        displayError =
+            'Database permission denied. Please run the GRANT query in Supabase SQL Editor.';
       }
 
       ScaffoldMessenger.of(context).showSnackBar(

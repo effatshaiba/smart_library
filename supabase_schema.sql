@@ -46,7 +46,12 @@ DROP POLICY IF EXISTS "Allow public delete access on books" ON public.books;
 CREATE POLICY "Allow public delete access on books" ON public.books
     FOR DELETE USING (true);
 
--- 5. Set Storage RLS Policies for 'book-covers' bucket
+-- 5. Grant table and sequence permissions to anon, authenticated, and service_role
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON TABLE public.books TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+
+-- 6. Set Storage RLS Policies for 'book-covers' bucket
 -- Allows public uploads and reading of book cover images
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('book-covers', 'book-covers', true)
