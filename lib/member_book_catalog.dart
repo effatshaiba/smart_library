@@ -244,64 +244,40 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header Section
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              // Header Section (Quota button removed)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Library Catalog',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.blue.shade900,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Explore, borrow, and reserve books',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-                        ),
-                      ],
+                  Text(
+                    'Library Catalog',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.blue.shade900,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade100,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.bookmark_border, size: 14, color: Colors.blue.shade800),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Quota: 2/5',
-                          style: TextStyle(
-                            color: Colors.blue.shade800,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Explore, borrow, and reserve books from the collection',
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
 
-              // Search Bar
+              // Search Bar with Active Search Button
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _searchController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (val) {
+                        setState(() {
+                          _searchQuery = val.trim().toLowerCase();
+                        });
+                        FocusScope.of(context).unfocus();
+                      },
                       onChanged: (val) {
                         setState(() {
                           _searchQuery = val.trim().toLowerCase();
@@ -310,7 +286,15 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                       decoration: InputDecoration(
                         hintText: 'Search by Title, Author, or ISBN...',
                         hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-                        prefixIcon: Icon(Icons.search, color: Colors.blue.shade700),
+                        prefixIcon: IconButton(
+                          icon: Icon(Icons.search, color: Colors.blue.shade700),
+                          onPressed: () {
+                            setState(() {
+                              _searchQuery = _searchController.text.trim().toLowerCase();
+                            });
+                            FocusScope.of(context).unfocus();
+                          },
+                        ),
                         suffixIcon: _searchController.text.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.clear, size: 18),
@@ -340,6 +324,45 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                           borderSide: BorderSide.none,
                         ),
                         contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _searchQuery = _searchController.text.trim().toLowerCase();
+                      });
+                      FocusScope.of(context).unfocus();
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.shade700,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.blue.shade900.withAlpha(25),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.search, color: Colors.white, size: 18),
+                          SizedBox(width: 4),
+                          Text(
+                            'Search',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
