@@ -3,16 +3,25 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:smart_library/constants/book_categories.dart';
 import 'package:smart_library/services/supabase_service.dart';
 
 class AddBookScreen extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic>)? onSave;
+  final Future<void> Function(dynamic id, Map<String, dynamic> updates)?
+      onUpdate;
+  final Future<void> Function(dynamic id)? onDelete;
+  final Map<String, dynamic>? initialBook;
 
   const AddBookScreen({
     super.key,
     this.onSave,
+    this.onUpdate,
+    this.onDelete,
+    this.initialBook,
   });
 
   @override
@@ -33,26 +42,54 @@ class _AddBookScreenState extends State<AddBookScreen> {
 
   XFile? _coverImage;
   Uint8List? _coverImageBytes;
+  String? _existingCoverUrl;
+  bool _coverRemoved = false;
   String? _selectedCategory;
+  String? _legacyCategory;
+  int _existingCirculation = 0;
   bool _isSaving = false;
 
-  final List<String> _categories = [
-    'Computer Science',
-    'Programming',
-    'Software Engineering',
-    'Database',
-    'Networking',
-    'Mathematics',
-    'Science',
-    'Literature',
-    'History',
-    'Business',
-    'Other',
-  ];
+  bool get _isEditMode => widget.initialBook != null;
 
   final Color primaryBlue = const Color(0xFF2467A5);
   final Color lightBlue = const Color(0xFFE8F5FC);
   final Color textColor = const Color(0xFF244D75);
+
+  @override
+  void initState() {
+    super.initState();
+    final book = widget.initialBook;
+    if (book != null) {
+      _titleController.text = (book['title'] ?? '').toString();
+      _authorController.text = (book['author'] ?? '').toString();
+      _isbnController.text = (book['isbn'] ?? '').toString();
+      _publisherController.text = (book['publisher'] ?? '').toString();
+      _yearController.text = (book['publication_year'] ?? '').toString();
+      _copiesController.text = (book['total_copies'] ?? 1).toString();
+      _shelfController.text = (book['shelf_number'] ?? '').toString();
+      _descriptionController.text = (book['description'] ?? '').toString();
+
+      final rawCirculation = book['circulation'];
+      if (rawCirculation is int) {
+        _existingCirculation = rawCirculation;
+      } else if (rawCirculation != null) {
+        _existingCirculation = int.tryParse(rawCirculation.toString()) ?? 0;
+      }
+
+      final coverUrl = (book['cover_image_url'] ?? '').toString().trim();
+      if (coverUrl.isNotEmpty) {
+        _existingCoverUrl = coverUrl;
+      }
+
+      final rawCategory = (book['category'] ?? '').toString().trim();
+      final matched = BookCategories.matchStandardCategory(rawCategory);
+      if (matched != null) {
+        _selectedCategory = matched;
+      } else if (rawCategory.isNotEmpty) {
+        _legacyCategory = rawCategory;
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -212,6 +249,111 @@ class _AddBookScreenState extends State<AddBookScreen> {
     );
   }
 
+  bool get _hasCoverPreview =>
+      _coverImageBytes != null ||
+      (!_coverRemoved &&
+          _existingCoverUrl != null &&
+          _existingCoverUrl!.isNotEmpty);
+
+  Widget _buildCoverPreviewContent() {
+    if (_coverImageBytes != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(13),
+        child: Image.memory(
+          _coverImageBytes!,
+          width: double.infinity,
+          height: 190,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
+
+    final existingUrl = _existingCoverUrl;
+    if (!_coverRemoved && existingUrl != null && existingUrl.isNotEmpty) {
+      if (existingUrl.startsWith('http://') ||
+          existingUrl.startsWith('https://')) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(13),
+          child: Image.network(
+            existingUrl,
+            width: double.infinity,
+            height: 190,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _buildEmptyCoverPlaceholder(),
+          ),
+        );
+      }
+      if (existingUrl.startsWith('data:image')) {
+        try {
+          final commaIndex = existingUrl.indexOf(',');
+          final base64Data = commaIndex != -1
+              ? existingUrl.substring(commaIndex + 1)
+              : existingUrl;
+          final bytes = base64Decode(base64Data);
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(13),
+            child: Image.memory(
+              bytes,
+              width: double.infinity,
+              height: 190,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => _buildEmptyCoverPlaceholder(),
+            ),
+          );
+        } catch (_) {
+          return _buildEmptyCoverPlaceholder();
+        }
+      }
+    }
+
+    return _buildEmptyCoverPlaceholder();
+  }
+
+  Widget _buildEmptyCoverPlaceholder() {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: lightBlue,
+            borderRadius: BorderRadius.circular(50),
+          ),
+          child: Icon(
+            Icons.cloud_upload_outlined,
+            color: primaryBlue,
+            size: 32,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Upload Book Cover',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: textColor,
+            fontSize: 15,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          'Tap to select an image from gallery',
+          style: TextStyle(
+            color: Colors.grey.shade500,
+            fontSize: 12,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          'JPG, PNG supported',
+          style: TextStyle(
+            color: Colors.grey.shade400,
+            fontSize: 11,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildBookCoverUpload() {
     return Stack(
       children: [
@@ -225,65 +367,14 @@ class _AddBookScreenState extends State<AddBookScreen> {
               color: const Color(0xFFF8FBFE),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: primaryBlue.withOpacity(0.35),
+                color: primaryBlue.withValues(alpha: 0.35),
                 width: 1.2,
               ),
             ),
-            child: _coverImageBytes == null
-                ? Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(15),
-                        decoration: BoxDecoration(
-                          color: lightBlue,
-                          borderRadius: BorderRadius.circular(50),
-                        ),
-                        child: Icon(
-                          Icons.cloud_upload_outlined,
-                          color: primaryBlue,
-                          size: 32,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Upload Book Cover',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: textColor,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        'Tap to select an image from gallery',
-                        style: TextStyle(
-                          color: Colors.grey.shade500,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        'JPG, PNG supported',
-                        style: TextStyle(
-                          color: Colors.grey.shade400,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  )
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(13),
-                    child: Image.memory(
-                      _coverImageBytes!,
-                      width: double.infinity,
-                      height: 190,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
+            child: _buildCoverPreviewContent(),
           ),
         ),
-        if (_coverImageBytes != null)
+        if (_hasCoverPreview)
           Positioned(
             top: 8,
             right: 8,
@@ -309,6 +400,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
       setState(() {
         _coverImage = image;
         _coverImageBytes = bytes;
+        _coverRemoved = false;
       });
     } catch (e) {
       if (!mounted) return;
@@ -322,7 +414,39 @@ class _AddBookScreenState extends State<AddBookScreen> {
     setState(() {
       _coverImage = null;
       _coverImageBytes = null;
+      _existingCoverUrl = null;
+      _coverRemoved = true;
     });
+  }
+
+  Future<bool> _verifyAdminPermission() async {
+    if (Firebase.apps.isEmpty) return true;
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) return true;
+
+    try {
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUser.uid)
+          .get();
+      final role =
+          (userDoc.data()?['role'] ?? '').toString().toLowerCase().trim();
+      if (role.isNotEmpty && role != 'admin') {
+        if (!mounted) return false;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Access Denied: Only administrators have permission to manage books.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return false;
+      }
+    } catch (authErr) {
+      debugPrint('Role verification check: $authErr');
+    }
+    return true;
   }
 
   Future<void> _saveBook() async {
@@ -343,6 +467,17 @@ class _AddBookScreenState extends State<AddBookScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Total copies must be greater than zero'),
+        ),
+      );
+      return;
+    }
+
+    if (_isEditMode && copies < _existingCirculation) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Total copies cannot be less than currently borrowed copies ($_existingCirculation).',
+          ),
         ),
       );
       return;
@@ -381,37 +516,35 @@ class _AddBookScreenState extends State<AddBookScreen> {
     setState(() => _isSaving = true);
 
     try {
-      // 1. Verify Admin privilege: Only administrator can add books
-      final currentUser = FirebaseAuth.instance.currentUser;
-      if (currentUser != null) {
-        try {
-          final userDoc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(currentUser.uid)
-              .get();
-          final role =
-              (userDoc.data()?['role'] ?? '').toString().toLowerCase().trim();
-          if (role.isNotEmpty && role != 'admin') {
-            if (!mounted) return;
-            setState(() => _isSaving = false);
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Access Denied: Only administrators have permission to add books.',
-                ),
-                backgroundColor: Colors.red,
-              ),
-            );
-            return;
-          }
-        } catch (authErr) {
-          debugPrint('Role verification check: $authErr');
-        }
+      final isAllowed = await _verifyAdminPermission();
+      if (!isAllowed) {
+        if (mounted) setState(() => _isSaving = false);
+        return;
+      }
+
+      final bookId = widget.initialBook?['id'];
+      if (_isEditMode &&
+          widget.onUpdate == null &&
+          (bookId == null || bookId.toString().startsWith('seed_'))) {
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Sample preview books cannot be edited directly. Add a book to Supabase first.',
+            ),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        return;
       }
 
       // Check for duplicate ISBN if provided
       if (isbn.isNotEmpty) {
-        final isbnExists = await SupabaseService.checkIsbnExists(isbn);
+        final isbnExists = await SupabaseService.checkIsbnExists(
+          isbn,
+          excludeId: _isEditMode ? bookId : null,
+        );
         if (isbnExists) {
           if (!mounted) return;
           setState(() => _isSaving = false);
@@ -448,39 +581,63 @@ class _AddBookScreenState extends State<AddBookScreen> {
         }
       }
 
+      final availableCopies =
+          _isEditMode ? (copies - _existingCirculation).clamp(0, copies) : copies;
+
       final bookData = <String, dynamic>{
         'title': _titleController.text.trim(),
         'author': _authorController.text.trim(),
         'isbn': isbn.isEmpty ? null : isbn,
-        'publisher': _publisherController.text.trim().isEmpty ? null : _publisherController.text.trim(),
+        'publisher': _publisherController.text.trim().isEmpty
+            ? null
+            : _publisherController.text.trim(),
         'category': _selectedCategory,
-        'publication_year': parsedYear?.toString() ?? (yearText.isEmpty ? null : yearText),
+        'publication_year':
+            parsedYear?.toString() ?? (yearText.isEmpty ? null : yearText),
         'total_copies': copies,
-        'available_copies': copies,
-        'circulation': 0,
+        'available_copies': availableCopies,
+        'circulation': _isEditMode ? _existingCirculation : 0,
         'shelf_number': _shelfController.text.trim(),
-        'description': _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
+        'description': _descriptionController.text.trim().isEmpty
+            ? null
+            : _descriptionController.text.trim(),
       };
       if (coverImageUrl != null) {
         bookData['cover_image_url'] = coverImageUrl;
+      } else if (_isEditMode && _coverRemoved) {
+        bookData['cover_image_url'] = null;
       }
 
-      if (widget.onSave != null) {
-        await widget.onSave!(bookData);
+      if (_isEditMode) {
+        if (widget.onUpdate != null) {
+          await widget.onUpdate!(bookId, bookData);
+        } else {
+          await SupabaseService.updateBook(bookId, bookData);
+        }
       } else {
-        await SupabaseService.insertBook(bookData);
+        if (widget.onSave != null) {
+          await widget.onSave!(bookData);
+        } else {
+          await SupabaseService.insertBook(bookData);
+        }
       }
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Book added to catalog successfully!'),
+        SnackBar(
+          content: Text(
+            _isEditMode
+                ? 'Book updated successfully!'
+                : 'Book added to catalog successfully!',
+          ),
           backgroundColor: Colors.green,
         ),
       );
 
-      Navigator.pop(context, true);
+      if (Navigator.canPop(context)) {
+        Navigator.pop(context, true);
+      }
     } catch (e) {
       if (!mounted) return;
 
@@ -499,6 +656,84 @@ class _AddBookScreenState extends State<AddBookScreen> {
           content: Text(displayError),
           backgroundColor: Colors.red.shade700,
           duration: const Duration(seconds: 5),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
+  Future<void> _deleteCurrentBook() async {
+    final book = widget.initialBook;
+    if (book == null) return;
+    final bookId = book['id'];
+    final title = (book['title'] ?? _titleController.text.trim()).toString();
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete Book', style: TextStyle(color: textColor)),
+        content: Text('Are you sure you want to delete "$title" from the catalog?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    if (widget.onDelete == null &&
+        (bookId == null || bookId.toString().startsWith('seed_'))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sample preview books cannot be deleted from Supabase.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
+    try {
+      final isAllowed = await _verifyAdminPermission();
+      if (!isAllowed) {
+        if (mounted) setState(() => _isSaving = false);
+        return;
+      }
+
+      if (widget.onDelete != null) {
+        await widget.onDelete!(bookId);
+      } else {
+        await SupabaseService.deleteBook(bookId);
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('"$title" deleted successfully.'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+      if (Navigator.canPop(context)) {
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to delete book: $e'),
+          backgroundColor: Colors.red.shade700,
         ),
       );
     } finally {
@@ -541,6 +776,14 @@ class _AddBookScreenState extends State<AddBookScreen> {
             ),
           ],
         ),
+        actions: [
+          if (_isEditMode)
+            IconButton(
+              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              tooltip: 'Delete Book',
+              onPressed: _isSaving ? null : _deleteCurrentBook,
+            ),
+        ],
       ),
       body: SafeArea(
         child: Form(
@@ -551,7 +794,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Add New Book',
+                  _isEditMode ? 'Edit Book' : 'Add New Book',
                   style: TextStyle(
                     fontSize: 27,
                     fontWeight: FontWeight.bold,
@@ -560,7 +803,9 @@ class _AddBookScreenState extends State<AddBookScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Add a new book to your library inventory',
+                  _isEditMode
+                      ? 'Update book details in your library inventory'
+                      : 'Add a new book to your library inventory',
                   style: TextStyle(
                     fontSize: 13,
                     color: Colors.grey.shade600,
@@ -622,18 +867,24 @@ class _AddBookScreenState extends State<AddBookScreen> {
 
                     _buildLabel('Category', required: true),
                     DropdownButtonFormField<String>(
-                      value: _selectedCategory,
+                      initialValue: _selectedCategory,
                       isExpanded: true,
                       decoration: _inputDecoration(
                         'Select book category',
                         icon: Icons.category_outlined,
                       ),
-                      items: _categories.map((category) {
-                        return DropdownMenuItem(
-                          value: category,
-                          child: Text(
-                            category,
-                            style: const TextStyle(fontSize: 14),
+                      items: BookCategories.items.map((category) {
+                        return DropdownMenuItem<String>(
+                          value: category.name,
+                          child: Row(
+                            children: [
+                              Icon(category.icon, size: 18, color: primaryBlue),
+                              const SizedBox(width: 10),
+                              Text(
+                                category.name,
+                                style: const TextStyle(fontSize: 14),
+                              ),
+                            ],
                           ),
                         );
                       }).toList(),
@@ -642,7 +893,46 @@ class _AddBookScreenState extends State<AddBookScreen> {
                           _selectedCategory = value;
                         });
                       },
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Please select a category';
+                        }
+                        return null;
+                      },
                     ),
+                    if (_legacyCategory != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.amber.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline,
+                              size: 16,
+                              color: Colors.amber.shade900,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Existing category: "$_legacyCategory". Select one of the 6 standard categories to update it.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.amber.shade900,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 18),
 
                     _buildTextField(
@@ -747,7 +1037,9 @@ class _AddBookScreenState extends State<AddBookScreen> {
                           )
                         : const Icon(Icons.save_outlined),
                     label: Text(
-                      _isSaving ? 'Saving...' : 'Save Book',
+                      _isSaving
+                          ? 'Saving...'
+                          : (_isEditMode ? 'Update Book' : 'Save Book'),
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -790,6 +1082,32 @@ class _AddBookScreenState extends State<AddBookScreen> {
                     ),
                   ),
                 ),
+                if (_isEditMode) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: OutlinedButton.icon(
+                      onPressed: _isSaving ? null : _deleteCurrentBook,
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      label: const Text(
+                        'Delete Book',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.red,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: BorderSide(color: Colors.red.shade300),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

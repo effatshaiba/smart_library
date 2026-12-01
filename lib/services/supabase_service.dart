@@ -26,15 +26,18 @@ class SupabaseService {
   }
 
   /// Check whether an ISBN already exists in the books table
-  static Future<bool> checkIsbnExists(String isbn) async {
+  static Future<bool> checkIsbnExists(
+    String isbn, {
+    dynamic excludeId,
+  }) async {
     final cleanIsbn = isbn.trim();
     if (cleanIsbn.isEmpty) return false;
     try {
-      final List<dynamic> data = await client
-          .from('books')
-          .select('id')
-          .eq('isbn', cleanIsbn)
-          .limit(1);
+      var query = client.from('books').select('id').eq('isbn', cleanIsbn);
+      if (excludeId != null) {
+        query = query.neq('id', excludeId);
+      }
+      final List<dynamic> data = await query.limit(1);
       return data.isNotEmpty;
     } catch (e) {
       debugPrint('Supabase checkIsbnExists error: $e');

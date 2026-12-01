@@ -6,6 +6,7 @@ import 'registration_screen.dart';
 import '../admin_dashboard.dart';
 import '../member_dashboard.dart';
 import '../placeholder_screen.dart';
+import '../services/user_session_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -98,18 +99,39 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
+      UserSessionService.cacheProfile(uid, userData);
+
+      final resolvedName = UserSessionService.resolveName(
+        userData,
+        user: userCredential.user,
+      );
+      if ((userCredential.user?.displayName ?? '').trim().isEmpty &&
+          resolvedName.isNotEmpty) {
+        try {
+          await userCredential.user?.updateDisplayName(resolvedName);
+        } catch (e) {
+          debugPrint('Display name sync error: $e');
+        }
+      }
+
+      if (!mounted) return;
+
       if (actualRole == 'admin') {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => const AdminDashboard()),
+          MaterialPageRoute(
+            builder: (_) => AdminDashboard(initialProfile: userData),
+          ),
         );
       } else if (actualRole == 'member') {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => const MemberDashboardScreen()),
+          MaterialPageRoute(
+            builder: (_) => MemberDashboardScreen(initialProfile: userData),
+          ),
         );
       } else {
-        await FirebaseAuth.instance.signOut();
+        await UserSessionService.signOut();
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

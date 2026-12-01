@@ -9,7 +9,9 @@ import 'services/user_session_service.dart';
 import 'widgets/dashboard_welcome_header.dart';
 
 class MemberDashboardScreen extends StatefulWidget {
-  const MemberDashboardScreen({super.key});
+  final Map<String, dynamic>? initialProfile;
+
+  const MemberDashboardScreen({super.key, this.initialProfile});
 
   @override
   State<MemberDashboardScreen> createState() => _MemberDashboardScreenState();
@@ -23,30 +25,38 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    _applyProfile(
+      widget.initialProfile ?? UserSessionService.getCachedProfile(),
+      shouldSetState: false,
+    );
     _loadMemberData();
+  }
+
+  void _applyProfile(
+    Map<String, dynamic>? profile, {
+    bool shouldSetState = true,
+  }) {
+    final header = UserSessionService.resolveDashboardHeader(
+      profile,
+      isAdmin: false,
+    );
+    if (shouldSetState && mounted) {
+      setState(() {
+        _memberName = header.name;
+        _initials = header.initials;
+        _memberSubtitle = header.subtitle;
+      });
+    } else {
+      _memberName = header.name;
+      _initials = header.initials;
+      _memberSubtitle = header.subtitle;
+    }
   }
 
   Future<void> _loadMemberData() async {
     final profile = await UserSessionService.getCurrentUserProfile();
-    if (profile != null && mounted) {
-      final name = (profile['fullName'] ?? profile['name'] ?? '').toString().trim();
-      final studentId = (profile['studentId'] ?? '').toString().trim();
-      final dept = (profile['department'] ?? '').toString().trim();
-
-      setState(() {
-        if (name.isNotEmpty) {
-          _memberName = name;
-          _initials = UserSessionService.getInitials(_memberName, fallback: 'MB');
-        }
-
-        if (studentId.isNotEmpty && dept.isNotEmpty) {
-          _memberSubtitle = 'ID: $studentId • $dept';
-        } else if (studentId.isNotEmpty) {
-          _memberSubtitle = 'Member #$studentId • Active';
-        } else if (dept.isNotEmpty) {
-          _memberSubtitle = '$dept • Active';
-        }
-      });
+    if (mounted) {
+      _applyProfile(profile);
     }
   }
 
@@ -98,8 +108,10 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
             // Dynamic Welcome Profile Card
             DashboardWelcomeHeader(
               name: _memberName,
+              fallbackName: 'Member',
               subtitle: _memberSubtitle,
               initials: _initials,
+              fallbackInitials: 'MB',
               showActiveIndicator: true,
               onTap: () async {
                 await Navigator.push(
@@ -442,7 +454,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
         currentIndex: 0,
         selectedItemColor: Colors.blue.shade700,
         unselectedItemColor: Colors.grey,
-        onTap: (index) {
+        onTap: (index) async {
           if (index == 1) { // Catalog
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberCatalogScreen()));
           } else if (index == 2) { // My Books / History
@@ -450,7 +462,8 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
           } else if (index == 3) { // Alerts
             Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
           } else if (index == 4) { // Profile
-            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberProfileScreen()));
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberProfileScreen()));
+            _loadMemberData();
           }
         },
         items: const [

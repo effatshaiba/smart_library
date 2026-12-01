@@ -9,6 +9,7 @@ import 'book_catalog_admin.dart';
 import 'circulation.dart';
 import 'placeholder_screen.dart';
 import 'screens/login_screen.dart';
+import 'services/user_session_service.dart';
 
 class AdminProfileScreen extends StatefulWidget {
   const AdminProfileScreen({super.key});
@@ -960,7 +961,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                                 ),
                                 onPressed: () async {
                                   Navigator.pop(dialogContext);
-                                  await FirebaseAuth.instance.signOut();
+                                  await UserSessionService.signOut();
                                   if (!context.mounted) return;
                                   Navigator.pushAndRemoveUntil(
                                     context,

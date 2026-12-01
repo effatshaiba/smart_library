@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'screens/login_screen.dart';
+import 'services/user_session_service.dart';
 
 class RegistrationScreen extends StatefulWidget {
   final String initialRole;
@@ -90,9 +91,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     setState(() => _isLoading = true);
 
     try {
+      final fullName = _nameController.text.trim();
+      final email = _emailController.text.trim();
+
       final UserCredential userCredential =
           await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: _emailController.text.trim(),
+        email: email,
         password: _passwordController.text.trim(),
       );
 
@@ -101,7 +105,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         throw Exception('User ID could not be retrieved after registration.');
       }
 
-      await userCredential.user?.updateDisplayName(_nameController.text.trim());
+      await userCredential.user?.updateDisplayName(fullName);
       await userCredential.user?.reload();
 
       final firestore = FirebaseFirestore.instance;
@@ -109,10 +113,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       // Prepare role-specific profile payload for Firestore
       final Map<String, dynamic> profileData = {
         'uid': uid,
-        'name': _nameController.text.trim(),
-        'fullName': _nameController.text.trim(),
-        'displayName': _nameController.text.trim(),
-        'email': _emailController.text.trim(),
+        'name': fullName,
+        'fullName': fullName,
+        'displayName': fullName,
+        'email': email,
         'role': _isAdmin ? 'admin' : 'member',
         'createdAt': FieldValue.serverTimestamp(),
         if (_isAdmin) ...{
@@ -133,8 +137,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       if (_isAdmin) {
         await firestore.collection('libraries').add({
           'adminUid': uid,
-          'adminName': _nameController.text.trim(),
-          'adminEmail': _emailController.text.trim(),
+          'adminName': fullName,
+          'adminEmail': email,
           'staffId': _staffIdController.text.trim(),
           'libraryName': _libraryNameController.text.trim(),
           'libraryLocation': _libraryLocationController.text.trim(),
@@ -143,6 +147,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         });
       }
 
+      // Clear temporary registration auth session so login proceeds cleanly.
+      await UserSessionService.signOut();
+
       debugPrint('Saved Profile Data to Firestore: $profileData');
 
       if (!mounted) return;
@@ -150,14 +157,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         SnackBar(
           content: Text(
             _isAdmin
-                ? 'Library "${_libraryNameController.text.trim()}" opened & admin account created!'
+                ? 'Library "${_libraryNameController.text.trim()}" opened & admin account created! Please sign in.'
                 : 'Member account created successfully! Please sign in.',
           ),
           backgroundColor: Colors.green,
         ),
       );
 
-      Navigator.pop(context);
+      _navigateToLogin();
     } on FirebaseAuthException catch (e) {
       String message = 'Registration failed. Please try again.';
       if (e.code == 'weak-password') {

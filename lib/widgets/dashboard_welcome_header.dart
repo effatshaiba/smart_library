@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import '../services/user_session_service.dart';
 
 class DashboardWelcomeHeader extends StatelessWidget {
   final String name;
+  final String fallbackName;
   final String subtitle;
-  final String initials;
+  final String? initials;
+  final String fallbackInitials;
   final VoidCallback? onTap;
   final Widget? trailing;
   final bool showActiveIndicator;
@@ -11,8 +14,10 @@ class DashboardWelcomeHeader extends StatelessWidget {
   const DashboardWelcomeHeader({
     super.key,
     required this.name,
+    this.fallbackName = 'User',
     required this.subtitle,
-    required this.initials,
+    this.initials,
+    this.fallbackInitials = 'U',
     this.onTap,
     this.trailing,
     this.showActiveIndicator = false,
@@ -20,6 +25,18 @@ class DashboardWelcomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cleanName = name.trim();
+    final displayName = cleanName.isNotEmpty ? cleanName : fallbackName;
+    final cleanInitials = (initials ?? '').trim();
+    final displayInitials = cleanInitials.isNotEmpty
+        ? cleanInitials
+        : (cleanName.isNotEmpty
+            ? UserSessionService.getInitials(
+                cleanName,
+                fallback: fallbackInitials,
+              )
+            : fallbackInitials);
+
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: onTap,
@@ -44,7 +61,7 @@ class DashboardWelcomeHeader extends StatelessWidget {
                   radius: 26,
                   backgroundColor: Colors.blue.shade100,
                   child: Text(
-                    initials,
+                    displayInitials,
                     style: TextStyle(
                       color: Colors.blue.shade900,
                       fontWeight: FontWeight.bold,
@@ -74,7 +91,7 @@ class DashboardWelcomeHeader extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Welcome back, $name',
+                    'Welcome back, $displayName',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

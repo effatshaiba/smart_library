@@ -3,10 +3,14 @@ import '../book_catalog_admin.dart';
 import '../circulation.dart';
 import '../admin_profile.dart';
 import '../placeholder_screen.dart';
+import '../services/user_session_service.dart';
+import '../widgets/dashboard_welcome_header.dart';
 import 'shared/notifications_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
-  const AdminDashboardScreen({super.key});
+  final Map<String, dynamic>? initialProfile;
+
+  const AdminDashboardScreen({super.key, this.initialProfile});
 
   @override
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
@@ -14,6 +18,47 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int _currentIndex = 0;
+  String _adminName = 'Admin';
+  String _adminSubtitle = 'Librarian Admin • Central Campus';
+  String _initials = 'AD';
+
+  @override
+  void initState() {
+    super.initState();
+    _applyProfile(
+      widget.initialProfile ?? UserSessionService.getCachedProfile(),
+      shouldSetState: false,
+    );
+    _loadAdminData();
+  }
+
+  void _applyProfile(
+    Map<String, dynamic>? profile, {
+    bool shouldSetState = true,
+  }) {
+    final header = UserSessionService.resolveDashboardHeader(
+      profile,
+      isAdmin: true,
+    );
+    if (shouldSetState && mounted) {
+      setState(() {
+        _adminName = header.name;
+        _initials = header.initials;
+        _adminSubtitle = header.subtitle;
+      });
+    } else {
+      _adminName = header.name;
+      _initials = header.initials;
+      _adminSubtitle = header.subtitle;
+    }
+  }
+
+  Future<void> _loadAdminData() async {
+    final profile = await UserSessionService.getCurrentUserProfile();
+    if (mounted) {
+      _applyProfile(profile);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -102,98 +147,43 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Profile Header Card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Row(
-                children: [
-                  Stack(
-                    children: [
-                      const CircleAvatar(
-                        radius: 22,
-                        backgroundColor: Color(0xFFE0F2FE),
-                        child: Text(
-                          'DV',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0284C7),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF0284C7),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.check, size: 10, color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Welcome back, Dr. Vance',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE0F2FE),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                'Librarian Admin',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0284C7),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Text(
-                              '• Central Campus',
-                              style: TextStyle(fontSize: 11, color: Colors.grey),
-                            ),
-                          ],
-                        ),
-                      ],
+            DashboardWelcomeHeader(
+              name: _adminName,
+              fallbackName: 'Admin',
+              subtitle: _adminSubtitle,
+              initials: _initials,
+              fallbackInitials: 'AD',
+              showActiveIndicator: true,
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdminProfileScreen()),
+                );
+                _loadAdminData();
+              },
+              trailing: InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          const PlaceholderScreen(title: 'QR Code Scanner'),
                     ),
-                  ),
-                  InkWell(
-                    onTap: () {
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'QR Code Scanner')));
-                    },
+                  );
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
                     borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.qr_code_scanner, color: Color(0xFF0284C7), size: 20),
-                    ),
                   ),
-                ],
+                  child: const Icon(
+                    Icons.qr_code_scanner,
+                    color: Color(0xFF0284C7),
+                    size: 20,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 20),

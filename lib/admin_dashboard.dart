@@ -8,7 +8,9 @@ import 'services/user_session_service.dart';
 import 'widgets/dashboard_welcome_header.dart';
 
 class AdminDashboard extends StatefulWidget {
-  const AdminDashboard({super.key});
+  final Map<String, dynamic>? initialProfile;
+
+  const AdminDashboard({super.key, this.initialProfile});
 
   @override
   State<AdminDashboard> createState() => _AdminDashboardState();
@@ -22,30 +24,38 @@ class _AdminDashboardState extends State<AdminDashboard> {
   @override
   void initState() {
     super.initState();
+    _applyProfile(
+      widget.initialProfile ?? UserSessionService.getCachedProfile(),
+      shouldSetState: false,
+    );
     _loadAdminData();
+  }
+
+  void _applyProfile(
+    Map<String, dynamic>? profile, {
+    bool shouldSetState = true,
+  }) {
+    final header = UserSessionService.resolveDashboardHeader(
+      profile,
+      isAdmin: true,
+    );
+    if (shouldSetState && mounted) {
+      setState(() {
+        _adminName = header.name;
+        _initials = header.initials;
+        _adminSubtitle = header.subtitle;
+      });
+    } else {
+      _adminName = header.name;
+      _initials = header.initials;
+      _adminSubtitle = header.subtitle;
+    }
   }
 
   Future<void> _loadAdminData() async {
     final profile = await UserSessionService.getCurrentUserProfile();
-    if (profile != null && mounted) {
-      final name = (profile['fullName'] ?? profile['name'] ?? '').toString().trim();
-      final libraryName = (profile['libraryName'] ?? '').toString().trim();
-      final staffId = (profile['staffId'] ?? '').toString().trim();
-
-      setState(() {
-        if (name.isNotEmpty) {
-          _adminName = name;
-          _initials = UserSessionService.getInitials(_adminName, fallback: 'AD');
-        }
-
-        if (libraryName.isNotEmpty && staffId.isNotEmpty) {
-          _adminSubtitle = '$libraryName • Staff #$staffId';
-        } else if (libraryName.isNotEmpty) {
-          _adminSubtitle = '$libraryName • Admin';
-        } else if (staffId.isNotEmpty) {
-          _adminSubtitle = 'Librarian Admin • Staff #$staffId';
-        }
-      });
+    if (mounted) {
+      _applyProfile(profile);
     }
   }
 
@@ -92,8 +102,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
             // Dynamic Reusable Welcome Header Card
             DashboardWelcomeHeader(
               name: _adminName,
+              fallbackName: 'Admin',
               subtitle: _adminSubtitle,
               initials: _initials,
+              fallbackInitials: 'AD',
               onTap: () async {
                 await Navigator.push(
                   context,
@@ -126,7 +138,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         currentIndex: 0,
         selectedItemColor: Colors.blue.shade700,
         unselectedItemColor: Colors.grey,
-        onTap: (index) {
+        onTap: (index) async {
           if (index == 1) { // Books (Catalog page)
             Navigator.push(
               context,
@@ -143,10 +155,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
               MaterialPageRoute(builder: (context) => const NotificationsScreen()),
             );
           } else if (index == 4) { // Admin Profile page
-            Navigator.push(
+            await Navigator.push(
               context,
               MaterialPageRoute(builder: (context) => const AdminProfileScreen()),
             );
+            _loadAdminData();
           }
         },
         items: const [

@@ -31,7 +31,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   Future<void> _loadMemberProfile() async {
     final profile = await UserSessionService.getCurrentUserProfile();
     if (profile != null && mounted) {
-      final name = (profile['fullName'] ?? profile['name'] ?? '').toString().trim();
+      final name = UserSessionService.resolveName(profile);
       final email = (profile['email'] ?? '').toString().trim();
       final studentId = (profile['studentId'] ?? '').toString().trim();
       final department = (profile['department'] ?? '').toString().trim();
@@ -171,7 +171,12 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                         Icon(Icons.circle, size: 8, color: Colors.blue.shade700),
                         const SizedBox(width: 6),
                         Text(
-                          _studentId.isNotEmpty ? 'Active Member #$_studentId' : 'Active Member',
+                          [
+                            _studentId.isNotEmpty
+                                ? 'Active Member #$_studentId'
+                                : 'Active Member',
+                            if (_department.isNotEmpty) _department,
+                          ].join(' • '),
                           style: TextStyle(
                             color: Colors.blue.shade700,
                             fontWeight: FontWeight.bold,
@@ -237,10 +242,10 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                       const SizedBox(width: 12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text('MOBILE NUMBER', style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold)),
-                          SizedBox(height: 2),
-                          Text('+880 1812 345678', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        children: [
+                          const Text('MOBILE NUMBER', style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 2),
+                          Text(_phone, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                         ],
                       ),
                     ],
@@ -402,8 +407,10 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                         ),
                         ElevatedButton(
                           style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                          onPressed: () {
+                          onPressed: () async {
                             Navigator.pop(dialogContext);
+                            await UserSessionService.signOut();
+                            if (!context.mounted) return;
                             Navigator.pushAndRemoveUntil(
                               context,
                               MaterialPageRoute(builder: (_) => const LoginScreen()),

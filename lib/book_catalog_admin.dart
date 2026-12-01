@@ -3,13 +3,21 @@ import 'package:flutter/material.dart';
 import 'admin_dashboard.dart';
 import 'circulation.dart';
 import 'admin_profile.dart';
+import 'constants/book_categories.dart';
 import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
 import 'add_book.dart';
 import 'services/supabase_service.dart';
 
 class BookCatalogScreen extends StatefulWidget {
-  const BookCatalogScreen({super.key});
+  final Future<List<Map<String, dynamic>>> Function()? fetchBooks;
+  final Future<void> Function(dynamic id)? deleteBook;
+
+  const BookCatalogScreen({
+    super.key,
+    this.fetchBooks,
+    this.deleteBook,
+  });
 
   @override
   State<BookCatalogScreen> createState() => _BookCatalogScreenState();
@@ -19,6 +27,7 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedCategoryChip = 'All Books';
+  String? _selectedCategory;
   bool _isLoading = true;
 
   // Initial fallback books to ensure rich UI if database is freshly created or empty
@@ -78,7 +87,8 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     });
 
     try {
-      final supabaseBooks = await SupabaseService.fetchBooks();
+      final fetch = widget.fetchBooks ?? SupabaseService.fetchBooks;
+      final supabaseBooks = await fetch();
 
       if (mounted) {
         setState(() {
@@ -118,17 +128,19 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
 
       if (!matchesSearch) return false;
 
-      if (_selectedCategoryChip == 'All Books') return true;
-      if (_selectedCategoryChip == 'Categories') return true;
-      if (_selectedCategoryChip == 'Authors') return true;
-      if (_selectedCategoryChip == 'Publishers') return true;
+      if (_selectedCategory != null) {
+        return BookCategories.matchesFilter(
+          book['category'],
+          _selectedCategory,
+        );
+      }
 
-      return category.contains(_selectedCategoryChip.toLowerCase());
+      return true;
     }).toList();
   }
 
-  int get _totalCopiesCount {
-    return _allBooks.fold<int>(0, (sum, book) {
+  int _countTotalCopies(List<Map<String, dynamic>> books) {
+    return books.fold<int>(0, (sum, book) {
       final copies = book['total_copies'];
       if (copies is int) return sum + copies;
       if (copies is String) return sum + (int.tryParse(copies) ?? 0);
@@ -156,30 +168,39 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
       ),
     );
 
-    if (confirm == true) {
-      try {
-        await SupabaseService.deleteBook(id);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('"$title" deleted successfully.'),
-              backgroundColor: Colors.red.shade700,
-            ),
-          );
-          _loadBooks();
-        }
-      } catch (e) {
-        if (mounted) {
-          setState(() {
-            _allBooks.removeWhere((b) => b['id'] == id);
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Removed "$title" from view.'),
-              backgroundColor: Colors.grey.shade800,
-            ),
-          );
-        }
+    if (confirm != true || !mounted) return;
+
+    if (widget.deleteBook == null &&
+        (id == null || id.toString().startsWith('seed_'))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sample preview books cannot be deleted from Supabase.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    try {
+      final deleteFn = widget.deleteBook ?? SupabaseService.deleteBook;
+      await deleteFn(id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('"$title" deleted successfully.'),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+        _loadBooks();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to delete "$title": $e'),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
       }
     }
   }
@@ -367,10 +388,49 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _buildChip('All Books', _selectedCategoryChip == 'All Books'),
-                    _buildChip('Categories', _selectedCategoryChip == 'Categories'),
-                    _buildChip('Authors', _selectedCategoryChip == 'Authors'),
-                    _buildChip('Publishers', _selectedCategoryChip == 'Publishers'),
+                    _buildChip(
+                      'All Books',
+                      _selectedCategoryChip == 'All Books' &&
+                          _selectedCategory == null,
+                      onTap: () {
+                        setState(() {
+                          _selectedCategoryChip = 'All Books';
+                          _selectedCategory = null;
+                        });
+                      },
+                    ),
+                    _buildChip(
+                      _selectedCategory != null
+                          ? 'Categories: $_selectedCategory'
+                          : 'Categories',
+                      _selectedCategoryChip == 'Categories' ||
+                          _selectedCategory != null,
+                      icon: Icons.category_outlined,
+                      showDropdownIcon: true,
+                      onTap: _showFilterBottomSheet,
+                    ),
+                    _buildChip(
+                      'Authors',
+                      _selectedCategoryChip == 'Authors' &&
+                          _selectedCategory == null,
+                      onTap: () {
+                        setState(() {
+                          _selectedCategoryChip = 'Authors';
+                          _selectedCategory = null;
+                        });
+                      },
+                    ),
+                    _buildChip(
+                      'Publishers',
+                      _selectedCategoryChip == 'Publishers' &&
+                          _selectedCategory == null,
+                      onTap: () {
+                        setState(() {
+                          _selectedCategoryChip = 'Publishers';
+                          _selectedCategory = null;
+                        });
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -382,12 +442,12 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                   Icon(Icons.circle, size: 10, color: Colors.blue.shade700),
                   const SizedBox(width: 4),
                   Text(
-                    '${_allBooks.length}',
+                    '${booksToDisplay.length}',
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const Text(' Titles  •  '),
                   Text(
-                    '$_totalCopiesCount',
+                    '${_countTotalCopies(booksToDisplay)}',
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const Text(' Copies'),
@@ -435,12 +495,32 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        _searchQuery.isNotEmpty
-                            ? 'No results matching "$_searchQuery"'
-                            : 'Click "Add Book" below to add your first book!',
+                        _selectedCategory != null && _searchQuery.isNotEmpty
+                            ? 'No "$_selectedCategory" books matching "$_searchQuery"'
+                            : _selectedCategory != null
+                                ? 'No books found in category "$_selectedCategory".'
+                                : _searchQuery.isNotEmpty
+                                    ? 'No results matching "$_searchQuery"'
+                                    : 'Click "Add Book" below to add your first book!',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                       ),
+                      if (_selectedCategory != null) ...[
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: () {
+                            setState(() {
+                              _selectedCategory = null;
+                              _selectedCategoryChip = 'All Books';
+                            });
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.blue.shade700,
+                            side: BorderSide(color: Colors.blue.shade200),
+                          ),
+                          child: const Text('Show All Books'),
+                        ),
+                      ],
                     ],
                   ),
                 )
@@ -449,7 +529,7 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: booksToDisplay.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 16),
+                  separatorBuilder: (_, _) => const SizedBox(height: 16),
                   itemBuilder: (context, index) {
                     final book = booksToDisplay[index];
                     return _buildDynamicBookCard(context, book);
@@ -519,13 +599,21 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     );
   }
 
-  Widget _buildChip(String label, bool isSelected) {
+  Widget _buildChip(
+    String label,
+    bool isSelected, {
+    IconData? icon,
+    bool showDropdownIcon = false,
+    VoidCallback? onTap,
+  }) {
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          _selectedCategoryChip = label;
-        });
-      },
+      onTap: onTap ??
+          () {
+            setState(() {
+              _selectedCategoryChip = label;
+              _selectedCategory = null;
+            });
+          },
       child: Container(
         margin: const EdgeInsets.only(right: 8),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -534,12 +622,33 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
           borderRadius: BorderRadius.circular(20),
           border: isSelected ? null : Border.all(color: Colors.grey.shade300),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : Colors.grey.shade700,
-            fontWeight: FontWeight.bold,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(
+                icon,
+                size: 16,
+                color: isSelected ? Colors.white : Colors.blue.shade700,
+              ),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? Colors.white : Colors.grey.shade700,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            if (showDropdownIcon) ...[
+              const SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_down,
+                size: 16,
+                color: isSelected ? Colors.white : Colors.grey.shade700,
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -654,13 +763,16 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
               Row(
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.push(
+                    onPressed: () async {
+                      final updated = await Navigator.push<bool>(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => PlaceholderScreen(title: 'Edit Book: $title'),
+                          builder: (context) => AddBookScreen(initialBook: book),
                         ),
                       );
+                      if (updated == true) {
+                        _loadBooks();
+                      }
                     },
                     icon: const Icon(Icons.edit, size: 14),
                     label: const Text('Edit', style: TextStyle(fontSize: 12)),
@@ -775,65 +887,170 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Filter by Category',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.blue.shade900,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-            const Divider(),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                'All Books',
-                'Computer Science',
-                'Software Engineering',
-                'Neuroscience',
-                'Art & Design',
-                'Mathematics',
-                'Literature',
-              ].map((cat) {
-                final isSelected = _selectedCategoryChip == cat;
-                return ChoiceChip(
-                  label: Text(cat),
-                  selected: isSelected,
-                  selectedColor: Colors.blue.shade700,
-                  labelStyle: TextStyle(
-                    color: isSelected ? Colors.white : Colors.blue.shade900,
-                    fontWeight: FontWeight.bold,
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Select Book Category',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.blue.shade900,
+                    ),
                   ),
-                  onSelected: (val) {
-                    setState(() {
-                      _selectedCategoryChip = cat;
-                    });
-                    Navigator.pop(ctx);
-                  },
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 16),
-          ],
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_selectedCategory != null)
+                        TextButton(
+                          onPressed: () {
+                            setState(() {
+                              _selectedCategory = null;
+                              _selectedCategoryChip = 'All Books';
+                            });
+                            Navigator.pop(ctx);
+                          },
+                          child: Text(
+                            'All Books',
+                            style: TextStyle(
+                              color: Colors.blue.shade700,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Divider(),
+              const SizedBox(height: 6),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: BookCategories.items.map((cat) {
+                      final isSelected = BookCategories.matchesFilter(
+                        cat.name,
+                        _selectedCategory,
+                      );
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            setState(() {
+                              _selectedCategory = cat.name;
+                              _selectedCategoryChip = 'Categories';
+                            });
+                            Navigator.pop(ctx);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? Colors.blue.shade50
+                                  : const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSelected
+                                    ? Colors.blue.shade700
+                                    : Colors.grey.shade200,
+                                width: isSelected ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? Colors.blue.shade700
+                                        : Colors.blue.shade50,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    cat.icon,
+                                    size: 20,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : Colors.blue.shade700,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        cat.name,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.blue.shade900,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        cat.description,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected) ...[
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.check_circle,
+                                    color: Colors.blue.shade700,
+                                    size: 20,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
