@@ -6,6 +6,7 @@ import 'member_borrowing_history.dart';
 import 'member_profile.dart';
 import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 
 class MemberReservationScreen extends StatelessWidget {
   final Map<String, dynamic>? book;
@@ -31,11 +32,12 @@ class MemberReservationScreen extends StatelessWidget {
     final availInt = int.tryParse(availableCopies) ?? 0;
     final isAvailable = availInt > 0;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.blue.shade900),
+          icon: Icon(Icons.arrow_back, color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
           onPressed: () {
             if (Navigator.canPop(context)) {
               Navigator.pop(context);
@@ -50,14 +52,14 @@ class MemberReservationScreen extends StatelessWidget {
             Text(
               'SMART LIBRARY',
               style: TextStyle(
-                color: Colors.blue.shade900,
+                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ],
         ),
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? null : Colors.white,
         elevation: 0,
         actions: [
           IconButton(
@@ -69,17 +71,7 @@ class MemberReservationScreen extends StatelessWidget {
               );
             },
           ),
-          IconButton(
-            icon: Icon(Icons.nightlight_round, color: Colors.grey.shade700, size: 20),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings'),
-                ),
-              );
-            },
-          ),
+          const DarkModeToggleButton(),
         ],
       ),
       body: SingleChildScrollView(

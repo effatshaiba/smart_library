@@ -8,6 +8,7 @@ import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
 import 'add_book.dart';
 import 'services/supabase_service.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 
 class BookCatalogScreen extends StatefulWidget {
   final Future<List<Map<String, dynamic>>> Function()? fetchBooks;
@@ -209,8 +210,9 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
   Widget build(BuildContext context) {
     final booksToDisplay = _filteredBooks;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: Colors.blue.shade900),
@@ -226,7 +228,7 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
             Text(
               'SMART LIBRARY',
               style: TextStyle(
-                color: Colors.blue.shade900,
+                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
@@ -237,25 +239,15 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
             ),
           ],
         ),
-        backgroundColor: Colors.white,
-        iconTheme: IconThemeData(color: Colors.blue.shade900),
+        backgroundColor: isDark ? null : Colors.white,
+        iconTheme: IconThemeData(color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.grey),
             tooltip: 'Refresh Books',
             onPressed: _loadBooks,
           ),
-          IconButton(
-            icon: const Icon(Icons.dark_mode_outlined, color: Colors.grey),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings'),
-                ),
-              );
-            },
-          ),
+          const DarkModeToggleButton(),
           IconButton(
             icon: const Icon(Icons.notifications_outlined, color: Colors.red),
             onPressed: () {
@@ -277,109 +269,59 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Header Section
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Book Catalog',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.blue.shade900,
-                        ),
-                      ),
-                      Text(
-                        'Inventory & Circulation Management',
-                        style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-                      ),
-                    ],
+                  Text(
+                    'Book Catalog',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+                    ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.cyan.shade100,
-                      borderRadius: BorderRadius.circular(20),
+                  Text(
+                    'Inventory & Circulation Management',
+                    style: TextStyle(
+                      color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                      fontSize: 12,
                     ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.admin_panel_settings, size: 16, color: Colors.cyan.shade800),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Admin View',
-                          style: TextStyle(
-                            color: Colors.cyan.shade800,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
 
               // Search Bar
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (val) {
-                        setState(() {
-                          _searchQuery = val.trim().toLowerCase();
-                        });
-                      },
-                      decoration: InputDecoration(
-                        hintText: 'Search books by title, ISBN, author...',
-                        hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13),
-                        prefixIcon: Icon(Icons.search, color: Colors.blue.shade700),
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() {
-                                    _searchQuery = '';
-                                  });
-                                },
-                              )
-                            : const Icon(Icons.qr_code_scanner),
-                        filled: true,
-                        fillColor: Colors.white,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
+              TextField(
+                controller: _searchController,
+                onChanged: (val) {
+                  setState(() {
+                    _searchQuery = val.trim().toLowerCase();
+                  });
+                },
+                decoration: InputDecoration(
+                  hintText: 'Search books by title, ISBN, author...',
+                  hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13),
+                  prefixIcon: Icon(Icons.search, color: Colors.blue.shade700),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _searchQuery = '';
+                            });
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: isDark ? null : Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
                   ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () {
-                      _showFilterBottomSheet();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withAlpha(5),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Icon(Icons.tune, color: Colors.blue.shade700),
-                    ),
-                  )
-                ],
+                ),
               ),
               const SizedBox(height: 16),
 

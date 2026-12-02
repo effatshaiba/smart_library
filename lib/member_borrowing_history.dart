@@ -4,17 +4,19 @@ import 'member_book_catalog.dart';
 import 'member_profile.dart';
 import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 
 class MemberHistoryScreen extends StatelessWidget {
   const MemberHistoryScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.blue.shade900),
+          icon: Icon(Icons.arrow_back, color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
           onPressed: () {
             if (Navigator.canPop(context)) {
               Navigator.pop(context);
@@ -26,23 +28,23 @@ class MemberHistoryScreen extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: Colors.blue.shade100,
+                color: isDark ? Colors.blue.shade900.withValues(alpha: 0.3) : Colors.blue.shade100,
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: Icon(Icons.local_library, color: Colors.blue.shade800, size: 16),
+              child: Icon(Icons.local_library, color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade800, size: 16),
             ),
             const SizedBox(width: 8),
             Text(
               'My History',
               style: TextStyle(
-                color: Colors.blue.shade900,
+                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ],
         ),
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? null : Colors.white,
         elevation: 0,
         actions: [
           InkWell(
@@ -65,12 +67,7 @@ class MemberHistoryScreen extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            icon: Icon(Icons.nightlight_round, color: Colors.grey.shade700, size: 20),
-            onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings')));
-            },
-          ),
+          const DarkModeToggleButton(),
         ],
       ),
       body: SingleChildScrollView(

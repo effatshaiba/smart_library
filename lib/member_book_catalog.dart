@@ -4,9 +4,11 @@ import 'member_dashboard.dart';
 import 'member_borrowing_history.dart';
 import 'member_profile.dart';
 import 'book_reservation_member.dart';
+import 'constants/book_categories.dart';
 import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
 import 'services/supabase_service.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 
 class MemberCatalogScreen extends StatefulWidget {
   const MemberCatalogScreen({super.key});
@@ -19,6 +21,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedCategoryChip = 'All •';
+  String? _selectedCategory;
   bool _isLoading = true;
 
   // Fallback seed books to ensure rich UI when offline or if database is empty
@@ -141,6 +144,13 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
 
       if (!matchesSearch) return false;
 
+      if (_selectedCategory != null) {
+        return BookCategories.matchesFilter(
+          book['category'],
+          _selectedCategory,
+        );
+      }
+
       if (_selectedCategoryChip == 'All •') return true;
       if (_selectedCategoryChip == 'Popular') return true;
       if (_selectedCategoryChip == 'New') return true;
@@ -148,6 +158,15 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
 
       return category.contains(_selectedCategoryChip.toLowerCase());
     }).toList();
+  }
+
+  int _countTotalCopies(List<Map<String, dynamic>> books) {
+    return books.fold<int>(0, (sum, book) {
+      final copies = book['total_copies'];
+      if (copies is int) return sum + copies;
+      if (copies is String) return sum + (int.tryParse(copies) ?? 0);
+      return sum;
+    });
   }
 
   int get _totalCopiesCount {
@@ -163,11 +182,12 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
   Widget build(BuildContext context) {
     final booksToDisplay = _filteredBooks;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.blue.shade900),
+          icon: Icon(Icons.arrow_back, color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
           onPressed: () {
             if (Navigator.canPop(context)) {
               Navigator.pop(context);
@@ -187,7 +207,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                     'SMART LIBRARY',
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: Colors.blue.shade900,
+                      color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
                     ),
@@ -205,7 +225,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
             ),
           ],
         ),
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? null : Colors.white,
         elevation: 0,
         actions: [
           IconButton(
@@ -213,17 +233,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
             tooltip: 'Refresh Catalog',
             onPressed: _loadBooks,
           ),
-          IconButton(
-            icon: Icon(Icons.nightlight_round, color: Colors.grey.shade700, size: 20),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings'),
-                ),
-              );
-            },
-          ),
+          const DarkModeToggleButton(),
           IconButton(
             icon: Icon(Icons.notifications_none, color: Colors.red.shade400, size: 22),
             onPressed: () {
@@ -253,7 +263,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
-                      color: Colors.blue.shade900,
+                      color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -265,108 +275,52 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Search Bar with Active Search Button
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (val) {
-                        setState(() {
-                          _searchQuery = val.trim().toLowerCase();
-                        });
-                        FocusScope.of(context).unfocus();
-                      },
-                      onChanged: (val) {
-                        setState(() {
-                          _searchQuery = val.trim().toLowerCase();
-                        });
-                      },
-                      decoration: InputDecoration(
-                        hintText: 'Search by Title, Author, or ISBN...',
-                        hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-                        prefixIcon: IconButton(
-                          icon: Icon(Icons.search, color: Colors.blue.shade700),
-                          onPressed: () {
-                            setState(() {
-                              _searchQuery = _searchController.text.trim().toLowerCase();
-                            });
-                            FocusScope.of(context).unfocus();
-                          },
-                        ),
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() {
-                                    _searchQuery = '';
-                                  });
-                                },
-                              )
-                            : IconButton(
-                                icon: Icon(Icons.qr_code_scanner, color: Colors.blue.shade700),
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) =>
-                                          const PlaceholderScreen(title: 'QR / Barcode Scanner'),
-                                    ),
-                                  );
-                                },
-                              ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
+              // Search Bar
+              TextField(
+                controller: _searchController,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (val) {
+                  setState(() {
+                    _searchQuery = val.trim().toLowerCase();
+                  });
+                  FocusScope.of(context).unfocus();
+                },
+                onChanged: (val) {
+                  setState(() {
+                    _searchQuery = val.trim().toLowerCase();
+                  });
+                },
+                decoration: InputDecoration(
+                  hintText: 'Search by Title, Author, or ISBN...',
+                  hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+                  prefixIcon: IconButton(
+                    icon: Icon(Icons.search, color: Colors.blue.shade700),
+                    onPressed: () {
                       setState(() {
                         _searchQuery = _searchController.text.trim().toLowerCase();
                       });
                       FocusScope.of(context).unfocus();
                     },
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.shade700,
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.blue.shade900.withAlpha(25),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.search, color: Colors.white, size: 18),
-                          SizedBox(width: 4),
-                          Text(
-                            'Search',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
-                ],
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _searchQuery = '';
+                            });
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: isDark ? null : Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                ),
               ),
               const SizedBox(height: 16),
 
@@ -375,10 +329,45 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _buildChip('All •', _selectedCategoryChip == 'All •'),
-                    _buildChip('Categories', _selectedCategoryChip == 'Categories', icon: Icons.category_outlined),
-                    _buildChip('Popular', _selectedCategoryChip == 'Popular', icon: Icons.trending_up),
-                    _buildChip('New', _selectedCategoryChip == 'New', icon: Icons.fiber_new),
+                    _buildChip(
+                      'All •',
+                      _selectedCategoryChip == 'All •' && _selectedCategory == null,
+                      onTap: () {
+                        setState(() {
+                          _selectedCategoryChip = 'All •';
+                          _selectedCategory = null;
+                        });
+                      },
+                    ),
+                    _buildChip(
+                      _selectedCategory ?? 'Categories',
+                      _selectedCategory != null || _selectedCategoryChip == 'Categories',
+                      icon: Icons.category_outlined,
+                      hasDropdown: true,
+                      onTap: _showFilterBottomSheet,
+                    ),
+                    _buildChip(
+                      'Popular',
+                      _selectedCategoryChip == 'Popular' && _selectedCategory == null,
+                      icon: Icons.trending_up,
+                      onTap: () {
+                        setState(() {
+                          _selectedCategoryChip = 'Popular';
+                          _selectedCategory = null;
+                        });
+                      },
+                    ),
+                    _buildChip(
+                      'New',
+                      _selectedCategoryChip == 'New' && _selectedCategory == null,
+                      icon: Icons.fiber_new,
+                      onTap: () {
+                        setState(() {
+                          _selectedCategoryChip = 'New';
+                          _selectedCategory = null;
+                        });
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -399,12 +388,12 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            '${_allBooks.length} Titles  •  $_totalCopiesCount Copies',
+                            '${booksToDisplay.length} Titles  •  ${_countTotalCopies(booksToDisplay)} Copies',
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
-                              color: Colors.blue.shade900,
+                              color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                             ),
                           ),
                         ),
@@ -520,36 +509,256 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
     );
   }
 
-  Widget _buildChip(String label, bool isSelected, {IconData? icon}) {
+  Widget _buildChip(
+    String label,
+    bool isSelected, {
+    IconData? icon,
+    bool hasDropdown = false,
+    VoidCallback? onTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          _selectedCategoryChip = label;
-        });
-      },
+      onTap: onTap ??
+          () {
+            setState(() {
+              _selectedCategoryChip = label;
+              _selectedCategory = null;
+            });
+          },
       child: Container(
         margin: const EdgeInsets.only(right: 8),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.blue.shade700 : Colors.white,
+          color: isSelected
+              ? Colors.blue.shade700
+              : (isDark ? Theme.of(context).cardColor : Colors.white),
           borderRadius: BorderRadius.circular(20),
-          border: isSelected ? null : Border.all(color: Colors.grey.shade300),
+          border: isSelected
+              ? null
+              : Border.all(
+                  color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
+                ),
         ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 14, color: isSelected ? Colors.white : Colors.grey.shade700),
+              Icon(
+                icon,
+                size: 14,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
+              ),
               const SizedBox(width: 4),
             ],
             Text(
               label,
               style: TextStyle(
-                color: isSelected ? Colors.white : Colors.grey.shade700,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
                 fontWeight: FontWeight.bold,
                 fontSize: 12,
               ),
             ),
+            if (hasDropdown) ...[
+              const SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_down,
+                size: 16,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
+              ),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+
+  void _showFilterBottomSheet() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? Theme.of(context).cardColor : Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Select Book Category',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+                    ),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_selectedCategory != null)
+                        TextButton(
+                          onPressed: () {
+                            setState(() {
+                              _selectedCategory = null;
+                              _selectedCategoryChip = 'All •';
+                            });
+                            Navigator.pop(ctx);
+                          },
+                          child: Text(
+                            'All Books',
+                            style: TextStyle(
+                              color: isDark ? Colors.lightBlue.shade300 : Colors.blue.shade700,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Divider(),
+              const SizedBox(height: 6),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: BookCategories.items.map((cat) {
+                      final isSelected = BookCategories.matchesFilter(
+                        cat.name,
+                        _selectedCategory,
+                      );
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            setState(() {
+                              _selectedCategory = cat.name;
+                              _selectedCategoryChip = 'Categories';
+                            });
+                            Navigator.pop(ctx);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? (isDark
+                                      ? Colors.blue.shade900.withValues(alpha: 0.35)
+                                      : Colors.blue.shade50)
+                                  : (isDark
+                                      ? Theme.of(context).scaffoldBackgroundColor
+                                      : const Color(0xFFF8FAFC)),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSelected
+                                    ? Colors.blue.shade700
+                                    : (isDark ? Colors.grey.shade800 : Colors.grey.shade200),
+                                width: isSelected ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? Colors.blue.shade700
+                                        : (isDark
+                                            ? Colors.blue.shade900.withValues(alpha: 0.4)
+                                            : Colors.blue.shade50),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    cat.icon,
+                                    size: 20,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : (isDark
+                                            ? Colors.lightBlue.shade300
+                                            : Colors.blue.shade700),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        cat.name,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark
+                                              ? Colors.lightBlue.shade100
+                                              : Colors.blue.shade900,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        cat.description,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: isDark
+                                              ? Colors.grey.shade400
+                                              : Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected) ...[
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.check_circle,
+                                    color: Colors.blue.shade700,
+                                    size: 20,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

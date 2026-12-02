@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'member_dashboard.dart';
 import 'member_book_catalog.dart';
 import 'member_borrowing_history.dart';
@@ -6,6 +11,7 @@ import 'placeholder_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/shared/notifications_screen.dart';
 import 'services/user_session_service.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 
 class MemberProfileScreen extends StatefulWidget {
   const MemberProfileScreen({super.key});
@@ -15,12 +21,18 @@ class MemberProfileScreen extends StatefulWidget {
 }
 
 class _MemberProfileScreenState extends State<MemberProfileScreen> {
+  final ImagePicker _picker = ImagePicker();
+
   String _name = 'Member';
   String _email = 'member@smartlibrary.edu';
   String _studentId = '';
   String _department = '';
   String _phone = '+880 1812 345678';
   String _initials = 'MB';
+
+  bool _isUpdatingPhoto = false;
+  String? _photoBase64;
+  String? _localImagePath;
 
   @override
   void initState() {
@@ -36,6 +48,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       final studentId = (profile['studentId'] ?? '').toString().trim();
       final department = (profile['department'] ?? '').toString().trim();
       final phone = (profile['phone'] ?? '').toString().trim();
+      final photoBase64 = profile['photoBase64'] as String?;
 
       setState(() {
         if (name.isNotEmpty) {
@@ -46,17 +59,303 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         if (studentId.isNotEmpty) _studentId = studentId;
         if (department.isNotEmpty) _department = department;
         if (phone.isNotEmpty) _phone = phone;
+        _photoBase64 = photoBase64;
       });
     }
   }
 
+  Future<void> _pickProfilePhoto() async {
+    try {
+      final XFile? pickedFile = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 45,
+        maxWidth: 600,
+      );
+
+      if (pickedFile == null) return;
+
+      setState(() {
+        _isUpdatingPhoto = true;
+        _localImagePath = pickedFile.path;
+      });
+
+      final bytes = await File(pickedFile.path).readAsBytes();
+      final encodedBase64 = base64Encode(bytes);
+
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .set(
+          {
+            'photoBase64': encodedBase64,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
+        final cached = UserSessionService.getCachedProfile() ?? {};
+        cached['photoBase64'] = encodedBase64;
+        UserSessionService.cacheProfile(user.uid, cached);
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _photoBase64 = encodedBase64;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profile photo updated!'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not pick photo: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingPhoto = false);
+      }
+    }
+  }
+
+  Future<void> _deleteProfilePhoto() async {
+    setState(() => _isUpdatingPhoto = true);
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .set(
+          {
+            'photoBase64': FieldValue.delete(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
+        final cached = UserSessionService.getCachedProfile() ?? {};
+        cached.remove('photoBase64');
+        UserSessionService.cacheProfile(user.uid, cached);
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _photoBase64 = null;
+        _localImagePath = null;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profile photo removed!'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to remove photo: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingPhoto = false);
+      }
+    }
+  }
+
+  void _showPhotoOptions() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bool hasPhoto =
+        (_photoBase64 != null && _photoBase64!.isNotEmpty) ||
+            (_localImagePath != null && _localImagePath!.isNotEmpty);
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? Theme.of(context).cardColor : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.blue.shade900.withValues(alpha: 0.4)
+                          : Colors.blue.shade50,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.photo_library_outlined,
+                      color: isDark ? Colors.lightBlue.shade300 : Colors.blue.shade700,
+                      size: 22,
+                    ),
+                  ),
+                  title: const Text(
+                    'Choose Photo',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                  subtitle: const Text(
+                    'Select a photo from your device gallery',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _pickProfilePhoto();
+                  },
+                ),
+                if (hasPhoto) ...[
+                  const Divider(height: 8, indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.delete_outline,
+                        color: Colors.redAccent,
+                        size: 22,
+                      ),
+                    ),
+                    title: const Text(
+                      'Remove Photo',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                        color: Colors.redAccent,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Revert back to your initials avatar',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _deleteProfilePhoto();
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAvatarWidget() {
+    Widget avatar;
+
+    if (_photoBase64 != null && _photoBase64!.isNotEmpty) {
+      try {
+        final decodedBytes = base64Decode(_photoBase64!);
+        avatar = CircleAvatar(
+          radius: 40,
+          backgroundImage: MemoryImage(decodedBytes),
+        );
+      } catch (_) {
+        avatar = _buildInitialsAvatar();
+      }
+    } else if (_localImagePath != null && _localImagePath!.isNotEmpty) {
+      avatar = CircleAvatar(
+        radius: 40,
+        backgroundImage: FileImage(File(_localImagePath!)),
+      );
+    } else {
+      avatar = _buildInitialsAvatar();
+    }
+
+    return Stack(
+      children: [
+        GestureDetector(
+          onTap: _isUpdatingPhoto ? null : _showPhotoOptions,
+          child: avatar,
+        ),
+        Positioned(
+          bottom: 0,
+          right: 0,
+          child: GestureDetector(
+            onTap: _isUpdatingPhoto ? null : _showPhotoOptions,
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade700,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: _isUpdatingPhoto
+                  ? const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.camera_alt_outlined,
+                      size: 13,
+                      color: Colors.white,
+                    ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInitialsAvatar() {
+    return CircleAvatar(
+      radius: 40,
+      backgroundColor: Colors.blue.shade100,
+      child: Text(
+        _initials,
+        style: TextStyle(
+          fontSize: 28,
+          fontWeight: FontWeight.bold,
+          color: Colors.blue.shade900,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.blue.shade900),
+          icon: Icon(Icons.arrow_back, color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
           onPressed: () {
             if (Navigator.canPop(context)) {
               Navigator.pop(context);
@@ -66,13 +365,13 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         title: Text(
           'My Profile',
           style: TextStyle(
-            color: Colors.blue.shade900,
+            color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
             fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
         ),
         centerTitle: true,
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? null : Colors.white,
         elevation: 0,
         actions: [
           InkWell(
@@ -94,12 +393,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
               ),
             ),
           ),
-          IconButton(
-            icon: Icon(Icons.nightlight_round, color: Colors.blue.shade900, size: 20),
-            onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings')));
-            },
-          ),
+          const DarkModeToggleButton(),
         ],
       ),
       body: SingleChildScrollView(
@@ -110,47 +404,19 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: isDark ? Theme.of(context).cardColor : Colors.white,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Column(
                 children: [
-                  Stack(
-                    children: [
-                      CircleAvatar(
-                        radius: 40,
-                        backgroundColor: Colors.blue.shade100,
-                        child: Text(
-                          _initials,
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.blue.shade900,
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 0,
-                        right: 0,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: Colors.cyan.shade700,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2),
-                          ),
-                          child: const Icon(Icons.access_time, size: 12, color: Colors.white),
-                        ),
-                      )
-                    ],
-                  ),
+                  _buildAvatarWidget(),
                   const SizedBox(height: 12),
                   Text(
                     _name,
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
-                      color: Colors.blue.shade900,
+                      color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                     ),
                   ),
                   const SizedBox(height: 4),

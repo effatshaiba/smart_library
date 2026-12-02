@@ -3,8 +3,11 @@ import 'book_catalog_admin.dart';
 import 'circulation.dart';
 import 'admin_profile.dart';
 import 'placeholder_screen.dart';
+import 'screens/admin/admin_members_screen.dart';
 import 'screens/shared/notifications_screen.dart';
+import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 import 'widgets/dashboard_welcome_header.dart';
 
 class AdminDashboard extends StatefulWidget {
@@ -21,6 +24,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
   String _adminSubtitle = 'Librarian Admin • Central Campus';
   String _initials = 'AD';
 
+  bool _isLoadingStats = true;
+  int _totalBooks = 0;
+  int _totalMembers = 0;
+  int _totalRequests = 0;
+  double _totalFines = 0.0;
+
   @override
   void initState() {
     super.initState();
@@ -29,6 +38,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       shouldSetState: false,
     );
     _loadAdminData();
+    _loadDashboardStats();
   }
 
   void _applyProfile(
@@ -59,10 +69,30 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
   }
 
+  Future<void> _loadDashboardStats() async {
+    try {
+      final stats = await SupabaseService.fetchAdminDashboardStats();
+      if (!mounted) return;
+      setState(() {
+        _totalBooks = stats.totalBooks;
+        _totalMembers = stats.totalMembers;
+        _totalRequests = stats.totalRequests;
+        _totalFines = stats.totalFines;
+        _isLoadingStats = false;
+      });
+    } catch (e) {
+      debugPrint('AdminDashboard stats error: $e');
+      if (mounted) {
+        setState(() => _isLoadingStats = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         automaticallyImplyLeading: false, // Root screen - no back button
         title: Text(
@@ -70,20 +100,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.bold,
-            color: Colors.blue.shade900,
+            color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
           ),
         ),
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? null : Colors.white,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.dark_mode_outlined, color: Colors.grey),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings')),
-              );
-            },
-          ),
+          const DarkModeToggleButton(),
           IconButton(
             icon: const Icon(Icons.notifications_outlined, color: Colors.grey),
             onPressed: () {
@@ -95,42 +117,85 @@ class _AdminDashboardState extends State<AdminDashboard> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            // Dynamic Reusable Welcome Header Card
-            DashboardWelcomeHeader(
-              name: _adminName,
-              fallbackName: 'Admin',
-              subtitle: _adminSubtitle,
-              initials: _initials,
-              fallbackInitials: 'AD',
-              onTap: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const AdminProfileScreen()),
-                );
-                // Refresh profile data if updated in profile screen
-                _loadAdminData();
-              },
-            ),
-            const SizedBox(height: 16),
-            GridView.count(
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.5,
-              children: [
-                _buildStatCard(context, 'Total Books', '14.8k', Icons.book),
-                _buildStatCard(context, 'Members', '3,412', Icons.people),
-                _buildStatCard(context, 'Requests', '19', Icons.assignment),
-                _buildStatCard(context, 'Fines', '\$428.50', Icons.money),
-              ],
-            ),
-          ],
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await Future.wait([
+            _loadAdminData(),
+            _loadDashboardStats(),
+          ]);
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              // Dynamic Reusable Welcome Header Card
+              DashboardWelcomeHeader(
+                name: _adminName,
+                fallbackName: 'Admin',
+                subtitle: _adminSubtitle,
+                initials: _initials,
+                fallbackInitials: 'AD',
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const AdminProfileScreen()),
+                  );
+                  // Refresh profile data if updated in profile screen
+                  _loadAdminData();
+                },
+              ),
+              const SizedBox(height: 16),
+              GridView.count(
+                crossAxisCount: 2,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                childAspectRatio: 1.5,
+                children: [
+                  _buildStatCard(
+                    context,
+                    'Total Books',
+                    _isLoadingStats ? '...' : '$_totalBooks',
+                    Icons.book,
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const BookCatalogScreen()),
+                      );
+                      _loadDashboardStats();
+                    },
+                  ),
+                  _buildStatCard(
+                    context,
+                    'Members',
+                    _isLoadingStats ? '...' : '$_totalMembers',
+                    Icons.people,
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const AdminMembersScreen()),
+                      );
+                      _loadDashboardStats();
+                    },
+                  ),
+                  _buildStatCard(
+                    context,
+                    'Requests',
+                    _isLoadingStats ? '...' : '$_totalRequests',
+                    Icons.assignment,
+                  ),
+                  _buildStatCard(
+                    context,
+                    'Fines',
+                    _isLoadingStats ? '...' : '\$${_totalFines.toStringAsFixed(2)}',
+                    Icons.money,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
       bottomNavigationBar: BottomNavigationBar(
@@ -140,15 +205,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
         unselectedItemColor: Colors.grey,
         onTap: (index) async {
           if (index == 1) { // Books (Catalog page)
-            Navigator.push(
+            await Navigator.push(
               context,
               MaterialPageRoute(builder: (context) => const BookCatalogScreen()),
             );
+            _loadDashboardStats();
           } else if (index == 2) { // Circulation page
-            Navigator.push(
+            await Navigator.push(
               context,
               MaterialPageRoute(builder: (context) => const CirculationScreen()),
             );
+            _loadDashboardStats();
           } else if (index == 3) { // Alerts / Notifications
             Navigator.push(
               context,
@@ -173,18 +240,31 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
   }
 
-  Widget _buildStatCard(BuildContext context, String title, String count, IconData icon) {
+  Widget _buildStatCard(
+    BuildContext context,
+    String title,
+    String count,
+    IconData icon, {
+    VoidCallback? onTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
-      onTap: () {
-        Navigator.push(context, MaterialPageRoute(builder: (context) => PlaceholderScreen(title: title)));
-      },
+      onTap: onTap ??
+          () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => PlaceholderScreen(title: title)),
+            );
+          },
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: isDark ? Theme.of(context).cardColor : Colors.white,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.grey.shade200),
+          border: Border.all(
+            color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,8 +273,18 @@ class _AdminDashboardState extends State<AdminDashboard> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title, style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
-                Icon(icon, size: 16, color: Colors.blue.shade700),
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+                    fontSize: 12,
+                  ),
+                ),
+                Icon(
+                  icon,
+                  size: 16,
+                  color: isDark ? Colors.lightBlue.shade300 : Colors.blue.shade700,
+                ),
               ],
             ),
             const SizedBox(height: 8),

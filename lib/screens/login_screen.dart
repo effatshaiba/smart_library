@@ -7,6 +7,7 @@ import '../admin_dashboard.dart';
 import '../member_dashboard.dart';
 import '../placeholder_screen.dart';
 import '../services/user_session_service.dart';
+import '../widgets/dark_mode_toggle_button.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -176,43 +177,18 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F6FB),
+      backgroundColor: isDark ? null : const Color(0xFFF1F6FB),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
           child: Column(
             children: [
-              Row(
+              const Row(
                 mainAxisAlignment: MainAxisAlignment.start,
                 children: [
-                  IconButton(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    icon: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: const Icon(
-                        Icons.nightlight_round,
-                        size: 20,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const PlaceholderScreen(
-                            title: 'Dark Mode Settings',
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                  DarkModeToggleButton(outlined: true),
                 ],
               ),
               const SizedBox(height: 16),

@@ -131,4 +131,89 @@ class SupabaseService {
       rethrow;
     }
   }
+
+  // ----------------------------------------------------
+  // Admin Dashboard Real-Time Stats
+  // ----------------------------------------------------
+  static Future<({int totalBooks, int totalMembers, int totalRequests, double totalFines})>
+      fetchAdminDashboardStats() async {
+    int totalBooks = 0;
+    int totalMembers = 0;
+    int totalRequests = 0;
+    double totalFines = 0.0;
+
+    // 1. Total Books from 'books' table
+    try {
+      final books = await client.from('books').select('id');
+      totalBooks = (books as List).length;
+    } catch (e) {
+      debugPrint('Supabase fetchAdminDashboardStats books error: $e');
+    }
+
+    // 2. Total Members from 'members' table
+    try {
+      final members = await client.from('members').select('id');
+      totalMembers = (members as List).length;
+    } catch (e) {
+      debugPrint('Supabase fetchAdminDashboardStats members error: $e');
+    }
+
+    // 3. Total Requests from 'requests' (or fallback 'reservations')
+    totalRequests = await _fetchRequestCount();
+
+    // 4. Total Fines from 'fines' (or fallback 'fine_records')
+    totalFines = await _fetchTotalFines();
+
+    return (
+      totalBooks: totalBooks,
+      totalMembers: totalMembers,
+      totalRequests: totalRequests,
+      totalFines: totalFines,
+    );
+  }
+
+  static Future<int> _fetchRequestCount() async {
+    for (final table in ['requests', 'reservations']) {
+      try {
+        final rows = await client.from(table).select('id, status');
+        final list = List<Map<String, dynamic>>.from(rows);
+        // Count pending/active requests if status exists, otherwise all rows
+        final hasStatus = list.any((r) => r['status'] != null);
+        if (!hasStatus) return list.length;
+        return list.where((r) {
+          final status = (r['status'] ?? '').toString().toLowerCase().trim();
+          return status.isEmpty || status == 'pending' || status == 'requested';
+        }).length;
+      } catch (_) {
+        // Try next candidate table name
+      }
+    }
+    return 0;
+  }
+
+  static Future<double> _fetchTotalFines() async {
+    for (final table in ['fines', 'fine_records']) {
+      try {
+        final rows = await client.from(table).select('amount, status');
+        final list = List<Map<String, dynamic>>.from(rows);
+        double sum = 0.0;
+        for (final row in list) {
+          final status = (row['status'] ?? '').toString().toLowerCase().trim();
+          if (status == 'waived' || status == 'paid' || status == 'collected') {
+            continue;
+          }
+          final rawAmount = row['amount'];
+          if (rawAmount is num) {
+            sum += rawAmount.toDouble();
+          } else if (rawAmount != null) {
+            sum += double.tryParse(rawAmount.toString()) ?? 0.0;
+          }
+        }
+        return sum;
+      } catch (_) {
+        // Try next candidate table name
+      }
+    }
+    return 0.0;
+  }
 }

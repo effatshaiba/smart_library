@@ -10,6 +10,7 @@ import 'circulation.dart';
 import 'placeholder_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/user_session_service.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 
 class AdminProfileScreen extends StatefulWidget {
   const AdminProfileScreen({super.key});
@@ -375,6 +376,22 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     }
   }
 
+  Future<void> _showEditNameDialog() async {
+    final savedName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _EditNameDialog(initialName: _fullName),
+    );
+
+    if (savedName == null || !mounted) return;
+    setState(() => _fullName = savedName);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Name updated successfully!'),
+        backgroundColor: Colors.green,
+      ),
+    );
+  }
+
   Widget _buildAvatarWidget() {
     Widget child;
 
@@ -446,11 +463,12 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.blue.shade900),
+          icon: Icon(Icons.arrow_back, color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
           onPressed: () {
             if (Navigator.canPop(context)) {
               Navigator.pop(context);
@@ -463,7 +481,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
             Text(
               'Admin Profile',
               style: TextStyle(
-                color: Colors.blue.shade900,
+                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
@@ -474,8 +492,8 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
             ),
           ],
         ),
-        backgroundColor: Colors.white,
-        iconTheme: IconThemeData(color: Colors.blue.shade900),
+        backgroundColor: isDark ? null : Colors.white,
+        iconTheme: IconThemeData(color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
         actions: [
           IconButton(
             icon: const Icon(Icons.text_fields, color: Colors.grey),
@@ -489,18 +507,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
               );
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.dark_mode_outlined, color: Colors.grey),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) =>
-                      const PlaceholderScreen(title: 'Dark Mode Settings'),
-                ),
-              );
-            },
-          ),
+          const DarkModeToggleButton(),
         ],
       ),
       body: _isLoadingProfile
@@ -514,7 +521,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: isDark ? Theme.of(context).cardColor : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Column(
@@ -530,13 +537,39 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                                   Row(
                                     children: [
                                       Flexible(
-                                        child: Text(
-                                          _fullName,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 18,
-                                            color: Colors.blue.shade900,
+                                        child: InkWell(
+                                          onTap: _showEditNameDialog,
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 2,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    _fullName,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontWeight: FontWeight.bold,
+                                                      fontSize: 18,
+                                                      color: isDark
+                                                          ? Colors.lightBlue.shade200
+                                                          : Colors.blue.shade900,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Icon(
+                                                  Icons.edit_outlined,
+                                                  size: 16,
+                                                  color: isDark
+                                                      ? Colors.lightBlue.shade200
+                                                      : Colors.blue.shade700,
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -1134,6 +1167,134 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EditNameDialog extends StatefulWidget {
+  final String initialName;
+
+  const _EditNameDialog({required this.initialName});
+
+  @override
+  State<_EditNameDialog> createState() => _EditNameDialogState();
+}
+
+class _EditNameDialogState extends State<_EditNameDialog> {
+  late final TextEditingController _nameController;
+  final _formKey = GlobalKey<FormState>();
+  bool _isSaving = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveName() async {
+    if (!_formKey.currentState!.validate()) return;
+    final newName = _nameController.text.trim();
+
+    setState(() {
+      _isSaving = true;
+      _errorText = null;
+    });
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        await FirebaseFirestore.instance.collection('users').doc(user.uid).set(
+          {
+            'fullName': newName,
+            'name': newName,
+            'displayName': newName,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
+        try {
+          await user.updateDisplayName(newName);
+        } catch (e) {
+          debugPrint('Display name update error: $e');
+        }
+
+        final cached = UserSessionService.getCachedProfile() ?? {};
+        cached['fullName'] = newName;
+        cached['name'] = newName;
+        cached['displayName'] = newName;
+        UserSessionService.cacheProfile(user.uid, cached);
+      }
+
+      if (!mounted) return;
+      Navigator.pop(context, newName);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorText = 'Failed to update name: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Name'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _nameController,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Full Name',
+                hintText: 'Enter your name',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Name cannot be empty';
+                }
+                return null;
+              },
+            ),
+            if (_errorText != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorText!,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: _isSaving ? null : _saveName,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save'),
+        ),
+      ],
     );
   }
 }

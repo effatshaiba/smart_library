@@ -6,6 +6,7 @@ import 'book_reservation_member.dart';
 import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
 import 'services/user_session_service.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 import 'widgets/dashboard_welcome_header.dart';
 
 class MemberDashboardScreen extends StatefulWidget {
@@ -62,8 +63,9 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         automaticallyImplyLeading: false, // Root screen - no back button
         title: Row(
@@ -73,22 +75,17 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
             Text(
               'SMART LIBRARY',
               style: TextStyle(
-                color: Colors.blue.shade900,
+                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ],
         ),
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? null : Colors.white,
         elevation: 0,
         actions: [
-          IconButton(
-            icon: Icon(Icons.nightlight_round, color: Colors.grey.shade700, size: 20),
-            onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings')));
-            },
-          ),
+          const DarkModeToggleButton(),
           IconButton(
             icon: Icon(Icons.notifications_none, color: Colors.red.shade400, size: 22),
             onPressed: () {

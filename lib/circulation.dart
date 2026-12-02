@@ -4,17 +4,19 @@ import 'book_catalog_admin.dart';
 import 'admin_profile.dart';
 import 'placeholder_screen.dart';
 import 'screens/shared/notifications_screen.dart';
+import 'widgets/dark_mode_toggle_button.dart';
 
 class CirculationScreen extends StatelessWidget {
   const CirculationScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.blue.shade50,
+      backgroundColor: isDark ? null : Colors.blue.shade50,
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.blue.shade900),
+          icon: Icon(Icons.arrow_back, color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
           onPressed: () {
             if (Navigator.canPop(context)) {
               Navigator.pop(context);
@@ -24,12 +26,12 @@ class CirculationScreen extends StatelessWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('SMART LIBRARY', style: TextStyle(color: Colors.blue.shade900, fontSize: 16, fontWeight: FontWeight.bold)),
+            Text('SMART LIBRARY', style: TextStyle(color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900, fontSize: 16, fontWeight: FontWeight.bold)),
             const Text('ENDLESS READING', style: TextStyle(color: Colors.grey, fontSize: 10)),
           ],
         ),
-        backgroundColor: Colors.white,
-        iconTheme: IconThemeData(color: Colors.blue.shade900),
+        backgroundColor: isDark ? null : Colors.white,
+        iconTheme: IconThemeData(color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
         actions: [
           IconButton(
             icon: const Icon(Icons.text_fields, color: Colors.grey),
@@ -37,12 +39,7 @@ class CirculationScreen extends StatelessWidget {
               Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Font Scale Settings')));
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.dark_mode_outlined, color: Colors.grey),
-            onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Dark Mode Settings')));
-            },
-          ),
+          const DarkModeToggleButton(),
           IconButton(
             icon: const Icon(Icons.notifications_outlined, color: Colors.red),
             onPressed: () {
