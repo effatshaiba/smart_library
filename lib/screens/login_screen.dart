@@ -6,6 +6,7 @@ import 'registration_screen.dart';
 import '../admin_dashboard.dart';
 import '../member_dashboard.dart';
 import '../placeholder_screen.dart';
+import '../services/supabase_service.dart';
 import '../services/user_session_service.dart';
 import '../widgets/dark_mode_toggle_button.dart';
 
@@ -125,6 +126,16 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       } else if (actualRole == 'member') {
+        await SupabaseService.syncMemberToSupabase(
+          uid: uid,
+          fullName: resolvedName,
+          email: (userData['email'] ?? email).toString().trim(),
+          studentId: (userData['studentId'] ?? '').toString().trim(),
+          department: (userData['department'] ?? '').toString().trim(),
+          phone: (userData['phone'] ?? '').toString().trim(),
+          photoBase64: (userData['photoBase64'] ?? '').toString().trim(),
+        );
+        if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(

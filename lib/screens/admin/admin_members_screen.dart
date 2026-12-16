@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../services/supabase_service.dart';
 import '../../widgets/dark_mode_toggle_button.dart';
@@ -36,7 +39,61 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
     });
 
     try {
-      final data = await SupabaseService.fetchMembers();
+      var data = await SupabaseService.fetchMembers();
+
+      // Also sync any existing Firestore members that aren't in Supabase yet
+      try {
+        final firestoreSnap = await FirebaseFirestore.instance
+            .collection('users')
+            .where('role', isEqualTo: 'member')
+            .get();
+
+        bool syncedAny = false;
+        for (final doc in firestoreSnap.docs) {
+          final u = doc.data();
+          final uid = doc.id;
+          final email = (u['email'] ?? '').toString().trim();
+          final photoBase64 = (u['photoBase64'] ?? u['photo_base64'] ?? '').toString().trim();
+
+          final existingRow = data.cast<Map<String, dynamic>?>().firstWhere(
+            (m) {
+              if (m == null) return false;
+              final mUid = (m['firebase_uid'] ?? '').toString().trim();
+              final mEmail = (m['email'] ?? '').toString().trim().toLowerCase();
+              return mUid == uid || (email.isNotEmpty && mEmail == email.toLowerCase());
+            },
+            orElse: () => null,
+          );
+
+          final needsPhotoSync = existingRow != null &&
+              photoBase64.isNotEmpty &&
+              (existingRow['photo_base64'] ?? '').toString().trim().isEmpty;
+
+          if (existingRow != null && !needsPhotoSync) {
+            continue;
+          }
+
+          final name = (u['fullName'] ?? u['name'] ?? u['displayName'] ?? 'Member')
+              .toString()
+              .trim();
+          await SupabaseService.syncMemberToSupabase(
+            uid: uid,
+            fullName: name,
+            email: email,
+            studentId: (u['studentId'] ?? '').toString().trim(),
+            department: (u['department'] ?? '').toString().trim(),
+            phone: (u['phone'] ?? '').toString().trim(),
+            photoBase64: photoBase64,
+          );
+          syncedAny = true;
+        }
+        if (syncedAny) {
+          data = await SupabaseService.fetchMembers();
+        }
+      } catch (e) {
+        debugPrint('Firestore->Supabase member sync skipped: $e');
+      }
+
       if (!mounted) return;
       setState(() {
         _members = data;
@@ -75,6 +132,97 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
       }
     }
     return fallback;
+  }
+
+  Uint8List? _decodePhoto(Map<String, dynamic> member) {
+    final raw = _readField(member, ['photo_base64', 'photoBase64']);
+    if (raw.isEmpty) return null;
+    try {
+      return base64Decode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _showMemberDetailDialog(Map<String, dynamic> m) {
+    final name = _readField(m, ['full_name', 'fullName', 'name'], fallback: 'Unnamed Member');
+    final email = _readField(m, ['email']);
+    final studentId = _readField(m, ['student_id', 'studentId']);
+    final dept = _readField(m, ['department', 'dept']);
+    final phone = _readField(m, ['phone']);
+    final address = _readField(m, ['address']);
+    final photoBytes = _decodePhoto(m);
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 48,
+              backgroundColor: Colors.blue.shade700,
+              backgroundImage: photoBytes != null ? MemoryImage(photoBytes) : null,
+              child: photoBytes == null
+                  ? Text(
+                      _getInitials(name),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    )
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              name,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            if (studentId.isNotEmpty || dept.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (studentId.isNotEmpty) 'ID: $studentId',
+                  if (dept.isNotEmpty) dept,
+                ].join(' • '),
+                style: const TextStyle(color: Colors.grey, fontSize: 13),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            const Divider(height: 24),
+            if (email.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text('Email: $email', style: const TextStyle(fontSize: 13)),
+                ),
+              ),
+            if (phone.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text('Phone: $phone', style: const TextStyle(fontSize: 13)),
+                ),
+              ),
+            if (address.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Address: $address', style: const TextStyle(fontSize: 13)),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   String _getInitials(String name) {
@@ -196,6 +344,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                                 final dept = _readField(m, ['department', 'dept']);
                                 final phone = _readField(m, ['phone']);
                                 final isActive = m['is_active'] ?? m['isActive'] ?? true;
+                                final photoBytes = _decodePhoto(m);
 
                                 return Card(
                                   margin: const EdgeInsets.only(bottom: 10),
@@ -203,6 +352,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: ListTile(
+                                    onTap: () => _showMemberDetailDialog(m),
                                     contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 14,
                                       vertical: 8,
@@ -211,13 +361,18 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                                       backgroundColor: isActive == true
                                           ? Colors.blue.shade700
                                           : Colors.grey,
-                                      child: Text(
-                                        _getInitials(name),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
+                                      backgroundImage: photoBytes != null
+                                          ? MemoryImage(photoBytes)
+                                          : null,
+                                      child: photoBytes == null
+                                          ? Text(
+                                              _getInitials(name),
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            )
+                                          : null,
                                     ),
                                     title: Row(
                                       children: [

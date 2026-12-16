@@ -64,3 +64,158 @@ CREATE POLICY "Allow public upload to book-covers" ON storage.objects
 DROP POLICY IF EXISTS "Allow public read from book-covers" ON storage.objects;
 CREATE POLICY "Allow public read from book-covers" ON storage.objects
     FOR SELECT USING (bucket_id = 'book-covers');
+
+-- 7. Create / update 'members' table for Member Profile & Admin Members
+CREATE TABLE IF NOT EXISTS public.members (
+    id BIGSERIAL PRIMARY KEY,
+    firebase_uid TEXT,
+    full_name TEXT NOT NULL DEFAULT 'Member',
+    email TEXT,
+    student_id TEXT,
+    department TEXT,
+    phone TEXT,
+    address TEXT,
+    photo_base64 TEXT,
+    books_read INTEGER NOT NULL DEFAULT 0,
+    borrowed_now INTEGER NOT NULL DEFAULT 0,
+    monthly_goal INTEGER NOT NULL DEFAULT 5,
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS firebase_uid TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS full_name TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS student_id TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS department TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS photo_base64 TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS books_read INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS borrowed_now INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS monthly_goal INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public read access on members" ON public.members;
+CREATE POLICY "Allow public read access on members" ON public.members
+    FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Allow public insert access on members" ON public.members;
+CREATE POLICY "Allow public insert access on members" ON public.members
+    FOR INSERT WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public update access on members" ON public.members;
+CREATE POLICY "Allow public update access on members" ON public.members
+    FOR UPDATE USING (true);
+
+DROP POLICY IF EXISTS "Allow public delete access on members" ON public.members;
+CREATE POLICY "Allow public delete access on members" ON public.members
+    FOR DELETE USING (true);
+
+GRANT ALL ON TABLE public.members TO anon, authenticated, service_role;
+
+-- 8. Create 'notifications', 'requests', and 'borrow_records' tables for Member Alerts & Loans
+CREATE TABLE IF NOT EXISTS public.notifications (
+    id BIGSERIAL PRIMARY KEY,
+    member_id BIGINT,
+    firebase_uid TEXT,
+    email TEXT,
+    student_id TEXT,
+    target TEXT DEFAULT 'member',
+    type TEXT NOT NULL DEFAULT 'general',
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    book_title TEXT,
+    due_date TIMESTAMPTZ,
+    is_read BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.requests (
+    id BIGSERIAL PRIMARY KEY,
+    member_id BIGINT,
+    firebase_uid TEXT,
+    email TEXT,
+    student_id TEXT,
+    book_id BIGINT,
+    book_title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.borrow_records (
+    id BIGSERIAL PRIMARY KEY,
+    member_id BIGINT,
+    firebase_uid TEXT,
+    email TEXT,
+    student_id TEXT,
+    book_id BIGINT,
+    book_title TEXT NOT NULL,
+    author TEXT,
+    call_number TEXT,
+    status TEXT NOT NULL DEFAULT 'borrowed',
+    due_date TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.borrow_records ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public all on notifications" ON public.notifications;
+CREATE POLICY "Allow public all on notifications" ON public.notifications FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public all on requests" ON public.requests;
+CREATE POLICY "Allow public all on requests" ON public.requests FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public all on borrow_records" ON public.borrow_records;
+CREATE POLICY "Allow public all on borrow_records" ON public.borrow_records FOR ALL USING (true) WITH CHECK (true);
+
+GRANT ALL ON TABLE public.notifications TO anon, authenticated, service_role;
+GRANT ALL ON TABLE public.requests TO anon, authenticated, service_role;
+GRANT ALL ON TABLE public.borrow_records TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+
+-- 9. Create 'authors', 'publishers', and 'categories' tables for Admin Catalog
+CREATE TABLE IF NOT EXISTS public.authors (
+    id BIGSERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    bio TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.publishers (
+    id BIGSERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    address TEXT,
+    contact TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.categories (
+    id BIGSERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.authors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.publishers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public all on authors" ON public.authors;
+CREATE POLICY "Allow public all on authors" ON public.authors FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public all on publishers" ON public.publishers;
+CREATE POLICY "Allow public all on publishers" ON public.publishers FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public all on categories" ON public.categories;
+CREATE POLICY "Allow public all on categories" ON public.categories FOR ALL USING (true) WITH CHECK (true);
+
+GRANT ALL ON TABLE public.authors TO anon, authenticated, service_role;
+GRANT ALL ON TABLE public.publishers TO anon, authenticated, service_role;
+GRANT ALL ON TABLE public.categories TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;

@@ -132,6 +132,1135 @@ class SupabaseService {
     }
   }
 
+  /// Ensures a member (from Firebase Auth / Firestore) exists in Supabase `members` table.
+  /// Inserts if missing, or updates missing fields if already present.
+  static Future<void> syncMemberToSupabase({
+    required String uid,
+    required String fullName,
+    required String email,
+    String studentId = '',
+    String department = '',
+    String phone = '',
+    String photoBase64 = '',
+  }) async {
+    try {
+      final existing = await fetchMemberProfile(uid: uid, email: email);
+      final updates = <String, dynamic>{
+        if (uid.trim().isNotEmpty) 'firebase_uid': uid.trim(),
+        if (fullName.trim().isNotEmpty) 'full_name': fullName.trim(),
+        if (email.trim().isNotEmpty) 'email': email.trim(),
+        if (studentId.trim().isNotEmpty) 'student_id': studentId.trim(),
+        if (department.trim().isNotEmpty) 'department': department.trim(),
+        if (phone.trim().isNotEmpty) 'phone': phone.trim(),
+        if (photoBase64.trim().isNotEmpty) 'photo_base64': photoBase64.trim(),
+      };
+      if (existing != null && existing['id'] != null) {
+        // Fill in any blank fields without overwriting user-edited ones
+        final patch = <String, dynamic>{};
+        if ((existing['firebase_uid'] ?? '').toString().trim().isEmpty && uid.trim().isNotEmpty) {
+          patch['firebase_uid'] = uid.trim();
+        }
+        if ((existing['full_name'] ?? '').toString().trim().isEmpty && fullName.trim().isNotEmpty) {
+          patch['full_name'] = fullName.trim();
+        }
+        if ((existing['student_id'] ?? '').toString().trim().isEmpty && studentId.trim().isNotEmpty) {
+          patch['student_id'] = studentId.trim();
+        }
+        if ((existing['department'] ?? '').toString().trim().isEmpty && department.trim().isNotEmpty) {
+          patch['department'] = department.trim();
+        }
+        if ((existing['photo_base64'] ?? '').toString().trim().isEmpty && photoBase64.trim().isNotEmpty) {
+          patch['photo_base64'] = photoBase64.trim();
+        }
+        if (patch.isNotEmpty) {
+          await client.from('members').update(patch).eq('id', existing['id']);
+        }
+      } else {
+        await client.from('members').insert({
+          ...updates,
+          'is_active': true,
+        });
+      }
+    } catch (e) {
+      debugPrint('Supabase syncMemberToSupabase error: $e');
+    }
+  }
+
+  /// Fetch a single member profile from Supabase 'members' table.
+  /// Matches by [uid] (`firebase_uid`) first if available, then by [email].
+  static Future<Map<String, dynamic>?> fetchMemberProfile({
+    String? uid,
+    String? email,
+  }) async {
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = (email ?? '').trim();
+
+    if (cleanUid.isNotEmpty) {
+      try {
+        final rows = await client
+            .from('members')
+            .select()
+            .eq('firebase_uid', cleanUid)
+            .limit(1);
+        final list = List<Map<String, dynamic>>.from(rows);
+        if (list.isNotEmpty) return list.first;
+      } catch (e) {
+        // Column 'firebase_uid' may not exist in older schemas; fall back to email.
+        debugPrint('Supabase fetchMemberProfile by uid skipped: $e');
+      }
+    }
+
+    if (cleanEmail.isNotEmpty) {
+      try {
+        final rows = await client
+            .from('members')
+            .select()
+            .ilike('email', cleanEmail)
+            .limit(1);
+        final list = List<Map<String, dynamic>>.from(rows);
+        if (list.isNotEmpty) return list.first;
+      } catch (e) {
+        debugPrint('Supabase fetchMemberProfile by email error: $e');
+        rethrow;
+      }
+    }
+
+    return null;
+  }
+
+  /// Update an existing member row by [memberId], or insert a new member row if [memberId] is null.
+  /// Returns the saved row from Supabase.
+  static Future<Map<String, dynamic>> upsertMemberProfile({
+    dynamic memberId,
+    String? uid,
+    String? authEmail,
+    required Map<String, dynamic> updates,
+    Map<String, dynamic>? insertDefaults,
+  }) async {
+    if (memberId != null) {
+      final rows = await client
+          .from('members')
+          .update(updates)
+          .eq('id', memberId)
+          .select()
+          .limit(1);
+      final list = List<Map<String, dynamic>>.from(rows);
+      if (list.isNotEmpty) return list.first;
+      return {...updates, 'id': memberId};
+    }
+
+    // Try finding existing row first before inserting
+    final existing = await fetchMemberProfile(uid: uid, email: authEmail);
+    if (existing != null && existing['id'] != null) {
+      final rows = await client
+          .from('members')
+          .update(updates)
+          .eq('id', existing['id'])
+          .select()
+          .limit(1);
+      final list = List<Map<String, dynamic>>.from(rows);
+      if (list.isNotEmpty) return list.first;
+      return {...existing, ...updates};
+    }
+
+    final payload = <String, dynamic>{
+      ...?insertDefaults,
+      ...updates,
+    };
+
+    if ((uid ?? '').trim().isNotEmpty) {
+      try {
+        final rows = await client
+            .from('members')
+            .insert({...payload, 'firebase_uid': uid!.trim()})
+            .select()
+            .limit(1);
+        final list = List<Map<String, dynamic>>.from(rows);
+        if (list.isNotEmpty) return list.first;
+      } catch (e) {
+        debugPrint('Supabase insert with firebase_uid failed, retrying without: $e');
+      }
+    }
+
+    final rows = await client.from('members').insert(payload).select().limit(1);
+    final list = List<Map<String, dynamic>>.from(rows);
+    return list.isNotEmpty ? list.first : payload;
+  }
+
+  /// Computes a member's reading stats (`booksRead` from returned borrows and
+  /// `borrowedNow` from active borrows) from Supabase borrow/circulation tables,
+  /// falling back to the stored values on the `members` row if no borrow table exists.
+  static Future<({int booksRead, int borrowedNow})> fetchMemberReadingStats({
+    dynamic memberId,
+    String? uid,
+    String? email,
+    String? studentId,
+    int fallbackBooksRead = 0,
+    int fallbackBorrowedNow = 0,
+  }) async {
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = (email ?? '').trim().toLowerCase();
+    final cleanStudentId = (studentId ?? '').trim().toLowerCase();
+    final cleanMemberId = memberId?.toString().trim() ?? '';
+
+    for (final table in ['borrow_records', 'borrows', 'circulation']) {
+      try {
+        final rows = await client.from(table).select();
+        final list = List<Map<String, dynamic>>.from(rows);
+        final memberRows = list.where((r) {
+          final rMemberId = (r['member_id'] ?? r['memberId'] ?? '').toString().trim();
+          final rUid = (r['firebase_uid'] ?? r['uid'] ?? '').toString().trim();
+          final rEmail = (r['email'] ?? r['member_email'] ?? '').toString().trim().toLowerCase();
+          final rStudentId = (r['student_id'] ?? r['studentId'] ?? '').toString().trim().toLowerCase();
+
+          if (cleanMemberId.isNotEmpty && rMemberId == cleanMemberId) return true;
+          if (cleanUid.isNotEmpty && rUid == cleanUid) return true;
+          if (cleanEmail.isNotEmpty && rEmail == cleanEmail) return true;
+          if (cleanStudentId.isNotEmpty && rStudentId == cleanStudentId) return true;
+          return false;
+        }).toList();
+
+        int booksRead = 0;
+        int borrowedNow = 0;
+        for (final row in memberRows) {
+          final status = (row['status'] ?? '').toString().toLowerCase().trim();
+          if (status == 'returned' || status == 'completed' || status == 'archived') {
+            booksRead++;
+          } else if (status == 'borrowed' ||
+              status == 'issued' ||
+              status == 'active' ||
+              status == 'overdue' ||
+              status.isEmpty) {
+            borrowedNow++;
+          }
+        }
+        return (booksRead: booksRead, borrowedNow: borrowedNow);
+      } catch (_) {
+        // Try next candidate borrow table name
+      }
+    }
+
+    return (booksRead: fallbackBooksRead, borrowedNow: fallbackBorrowedNow);
+  }
+
+  static bool _rowBelongsToMember(
+    Map<String, dynamic> row, {
+    required String memberId,
+    required String uid,
+    required String email,
+    required String studentId,
+  }) {
+    final rMemberId = (row['member_id'] ?? row['memberId'] ?? '').toString().trim();
+    final rUid = (row['firebase_uid'] ?? row['uid'] ?? '').toString().trim();
+    final rEmail = (row['email'] ?? row['member_email'] ?? '').toString().trim().toLowerCase();
+    final rStudentId = (row['student_id'] ?? row['studentId'] ?? '').toString().trim().toLowerCase();
+
+    if (memberId.isNotEmpty && rMemberId == memberId) return true;
+    if (uid.isNotEmpty && rUid == uid) return true;
+    if (email.isNotEmpty && rEmail == email) return true;
+    if (studentId.isNotEmpty && rStudentId == studentId) return true;
+    return false;
+  }
+
+  /// Fetches all dashboard data for a member from Supabase:
+  /// profile (`members`), active loans (`borrow_records`/`borrows`/`circulation`),
+  /// requests/reservations (`requests`/`reservations`), and unpaid fines (`fines`/`fine_records`).
+  static Future<({
+    Map<String, dynamic>? profile,
+    List<Map<String, dynamic>> activeLoans,
+    int pendingRequests,
+    int readyReservations,
+    double outstandingFines,
+  })> fetchMemberDashboardData({
+    String? uid,
+    String? email,
+  }) async {
+    final profile = await fetchMemberProfile(uid: uid, email: email);
+
+    final memberId = profile?['id']?.toString().trim() ?? '';
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = ((profile?['email'] ?? email) ?? '').toString().trim().toLowerCase();
+    final cleanStudentId =
+        ((profile?['student_id'] ?? profile?['studentId']) ?? '').toString().trim().toLowerCase();
+
+    // 1. Active loans
+    List<Map<String, dynamic>> activeLoans = [];
+    for (final table in ['borrow_records', 'borrows', 'circulation']) {
+      try {
+        final rows = await client.from(table).select();
+        final list = List<Map<String, dynamic>>.from(rows);
+        activeLoans = list.where((r) {
+          if (!_rowBelongsToMember(
+            r,
+            memberId: memberId,
+            uid: cleanUid,
+            email: cleanEmail,
+            studentId: cleanStudentId,
+          )) {
+            return false;
+          }
+          final status = (r['status'] ?? '').toString().toLowerCase().trim();
+          return status.isEmpty ||
+              status == 'borrowed' ||
+              status == 'issued' ||
+              status == 'active' ||
+              status == 'overdue';
+        }).toList();
+        break;
+      } catch (_) {
+        // Try next candidate table
+      }
+    }
+
+    // 2. Requests & Reservations
+    int pendingRequests = 0;
+    int readyReservations = 0;
+    for (final table in ['requests', 'reservations']) {
+      try {
+        final rows = await client.from(table).select();
+        final list = List<Map<String, dynamic>>.from(rows);
+        final mine = list.where((r) => _rowBelongsToMember(
+              r,
+              memberId: memberId,
+              uid: cleanUid,
+              email: cleanEmail,
+              studentId: cleanStudentId,
+            ));
+        for (final row in mine) {
+          final status = (row['status'] ?? '').toString().toLowerCase().trim();
+          if (status == 'ready' || status == 'approved' || status == 'available') {
+            readyReservations++;
+          } else if (status.isEmpty || status == 'pending' || status == 'requested') {
+            pendingRequests++;
+          }
+        }
+        break;
+      } catch (_) {
+        // Try next candidate table
+      }
+    }
+
+    // 3. Outstanding Fines
+    double outstandingFines = 0.0;
+    for (final table in ['fines', 'fine_records']) {
+      try {
+        final rows = await client.from(table).select();
+        final list = List<Map<String, dynamic>>.from(rows);
+        final mine = list.where((r) => _rowBelongsToMember(
+              r,
+              memberId: memberId,
+              uid: cleanUid,
+              email: cleanEmail,
+              studentId: cleanStudentId,
+            ));
+        for (final row in mine) {
+          final status = (row['status'] ?? '').toString().toLowerCase().trim();
+          if (status == 'waived' || status == 'paid' || status == 'collected') {
+            continue;
+          }
+          final rawAmount = row['amount'];
+          if (rawAmount is num) {
+            outstandingFines += rawAmount.toDouble();
+          } else if (rawAmount != null) {
+            outstandingFines += double.tryParse(rawAmount.toString()) ?? 0.0;
+          }
+        }
+        break;
+      } catch (_) {
+        // Try next candidate table
+      }
+    }
+
+    return (
+      profile: profile,
+      activeLoans: activeLoans,
+      pendingRequests: pendingRequests,
+      readyReservations: readyReservations,
+      outstandingFines: outstandingFines,
+    );
+  }
+
+  /// Fetches member notifications from Supabase:
+  /// 1. Stored rows in `notifications` table
+  /// 2. Accepted borrow requests in `requests` / `reservations` -> "Your book is ready, Please collect from library"
+  /// 3. Active loans in `borrow_records` / `borrows` / `circulation` due in 1 day (or today/overdue) -> "Due date + book Name"
+  static Future<List<Map<String, dynamic>>> fetchMemberNotifications({
+    String? uid,
+    String? email,
+  }) async {
+    final profile = await fetchMemberProfile(uid: uid, email: email);
+    final memberId = profile?['id']?.toString().trim() ?? '';
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = ((profile?['email'] ?? email) ?? '').toString().trim().toLowerCase();
+    final cleanStudentId =
+        ((profile?['student_id'] ?? profile?['studentId']) ?? '').toString().trim().toLowerCase();
+
+    final List<Map<String, dynamic>> notifications = [];
+    final Set<String> seenKeys = {};
+
+    // 1. Stored notifications in 'notifications' table
+    try {
+      final rows = await client
+          .from('notifications')
+          .select()
+          .order('created_at', ascending: false);
+      final list = List<Map<String, dynamic>>.from(rows);
+      for (final row in list) {
+        final target = (row['target'] ?? '').toString().toLowerCase().trim();
+        if (target == 'admin') continue;
+        final isBroadcast = target == 'all';
+        final belongs = isBroadcast ||
+            _rowBelongsToMember(
+              row,
+              memberId: memberId,
+              uid: cleanUid,
+              email: cleanEmail,
+              studentId: cleanStudentId,
+            );
+        if (!belongs) continue;
+
+        final type = (row['type'] ?? 'general').toString().trim();
+        final bookTitle = (row['book_title'] ?? row['bookTitle'] ?? '').toString().trim();
+        final title = (row['title'] ?? 'Library Notification').toString().trim();
+        final message = (row['message'] ?? '').toString().trim();
+        seenKeys.add('$type|$bookTitle|$title');
+
+        notifications.add({
+          'id': row['id'],
+          'isStored': true,
+          'type': type,
+          'title': title,
+          'message': message,
+          'book_title': bookTitle,
+          'is_read': row['is_read'] == true,
+          'created_at': (row['created_at'] ?? '').toString(),
+        });
+      }
+    } catch (_) {
+      // 'notifications' table may not exist yet; continue with live request/loan checks
+    }
+
+    // 2. Accepted borrow requests -> "Your book is ready, Please collect from library"
+    for (final table in ['requests', 'reservations']) {
+      try {
+        final rows = await client.from(table).select();
+        final list = List<Map<String, dynamic>>.from(rows);
+        for (final row in list) {
+          if (!_rowBelongsToMember(
+            row,
+            memberId: memberId,
+            uid: cleanUid,
+            email: cleanEmail,
+            studentId: cleanStudentId,
+          )) {
+            continue;
+          }
+          final status = (row['status'] ?? '').toString().toLowerCase().trim();
+          if (status == 'accepted' || status == 'approved' || status == 'ready' || status == 'available') {
+            final bookTitle = (row['book_title'] ?? row['title'] ?? row['bookName'] ?? 'Requested Book')
+                .toString()
+                .trim();
+            final key = 'request_accepted|$bookTitle|';
+            if (seenKeys.any((k) => k.startsWith('request_accepted|$bookTitle|'))) {
+              continue;
+            }
+            seenKeys.add(key);
+            notifications.add({
+              'id': 'req_${row['id']}',
+              'isStored': false,
+              'type': 'request_accepted',
+              'title': bookTitle,
+              'message': 'Your book is ready, Please collect from library',
+              'book_title': bookTitle,
+              'is_read': false,
+              'created_at': (row['updated_at'] ?? row['created_at'] ?? '').toString(),
+            });
+          }
+        }
+        break;
+      } catch (_) {
+        // Try next table
+      }
+    }
+
+    // 3. Active loans due in 1 day (or today / overdue) -> "Due date + book Name"
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    for (final table in ['borrow_records', 'borrows', 'circulation']) {
+      try {
+        final rows = await client.from(table).select();
+        final list = List<Map<String, dynamic>>.from(rows);
+        for (final row in list) {
+          if (!_rowBelongsToMember(
+            row,
+            memberId: memberId,
+            uid: cleanUid,
+            email: cleanEmail,
+            studentId: cleanStudentId,
+          )) {
+            continue;
+          }
+          final status = (row['status'] ?? '').toString().toLowerCase().trim();
+          if (status == 'returned' || status == 'completed' || status == 'archived') {
+            continue;
+          }
+          final rawDue = (row['due_date'] ?? row['dueDate'] ?? row['return_date'] ?? row['returnDate'] ?? '')
+              .toString()
+              .trim();
+          final parsedDue = DateTime.tryParse(rawDue);
+          if (parsedDue == null) continue;
+
+          final dueDay = DateTime(parsedDue.year, parsedDue.month, parsedDue.day);
+          final daysLeft = dueDay.difference(today).inDays;
+
+          // Notify 1 day before due date (and also if due today or overdue)
+          if (daysLeft <= 1) {
+            final bookTitle = (row['book_title'] ?? row['title'] ?? row['bookName'] ?? 'Borrowed Book')
+                .toString()
+                .trim();
+            final formattedDate =
+                '${parsedDue.year}-${parsedDue.month.toString().padLeft(2, '0')}-${parsedDue.day.toString().padLeft(2, '0')}';
+            if (seenKeys.any((k) => k.startsWith('due_reminder|$bookTitle|'))) {
+              continue;
+            }
+            seenKeys.add('due_reminder|$bookTitle|');
+
+            final String prefix = daysLeft == 1
+                ? 'Due tomorrow ($formattedDate)'
+                : daysLeft == 0
+                    ? 'Due today ($formattedDate)'
+                    : 'Overdue since $formattedDate';
+
+            notifications.add({
+              'id': 'due_${row['id']}',
+              'isStored': false,
+              'type': 'due_reminder',
+              'title': '$formattedDate • $bookTitle',
+              'message': '$prefix — Please return "$bookTitle" to the library.',
+              'book_title': bookTitle,
+              'due_date': formattedDate,
+              'is_read': false,
+              'created_at': rawDue,
+            });
+          }
+        }
+        break;
+      } catch (_) {
+        // Try next table
+      }
+    }
+
+    return notifications;
+  }
+
+  static Future<void> markNotificationRead(dynamic notificationId) async {
+    try {
+      await client
+          .from('notifications')
+          .update({'is_read': true})
+          .eq('id', notificationId);
+    } catch (e) {
+      debugPrint('Supabase markNotificationRead error: $e');
+    }
+  }
+
+  static Future<void> deleteNotification(dynamic notificationId) async {
+    try {
+      await client.from('notifications').delete().eq('id', notificationId);
+    } catch (e) {
+      debugPrint('Supabase deleteNotification error: $e');
+      rethrow;
+    }
+  }
+
+  /// Counts how many times each book has been borrowed across `borrow_records` / `borrows` / `circulation`.
+  /// Returns maps keyed by stringified `book_id` and lowercased `book_title`.
+  static Future<({Map<String, int> byId, Map<String, int> byTitle})>
+      fetchBookBorrowCounts() async {
+    final Map<String, int> byId = {};
+    final Map<String, int> byTitle = {};
+
+    for (final table in ['borrow_records', 'borrows', 'circulation']) {
+      try {
+        final rows = await client.from(table).select();
+        final list = List<Map<String, dynamic>>.from(rows);
+        for (final row in list) {
+          final bookId = (row['book_id'] ?? row['bookId'] ?? '').toString().trim();
+          final title = (row['book_title'] ?? row['title'] ?? row['bookName'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          if (bookId.isNotEmpty) {
+            byId[bookId] = (byId[bookId] ?? 0) + 1;
+          }
+          if (title.isNotEmpty) {
+            byTitle[title] = (byTitle[title] ?? 0) + 1;
+          }
+        }
+        break;
+      } catch (_) {
+        // Try next table
+      }
+    }
+
+    return (byId: byId, byTitle: byTitle);
+  }
+
+  /// Fetches all borrow records (active + completed) and member profile from Supabase
+  /// for the "My Books / History" screen.
+  static Future<({
+    Map<String, dynamic>? profile,
+    String? borrowTable,
+    List<Map<String, dynamic>> activeLoans,
+    List<Map<String, dynamic>> completedLoans,
+  })> fetchMemberBorrowHistory({
+    String? uid,
+    String? email,
+  }) async {
+    final profile = await fetchMemberProfile(uid: uid, email: email);
+    final memberId = profile?['id']?.toString().trim() ?? '';
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = ((profile?['email'] ?? email) ?? '').toString().trim().toLowerCase();
+    final cleanStudentId =
+        ((profile?['student_id'] ?? profile?['studentId']) ?? '').toString().trim().toLowerCase();
+
+    String? usedTable;
+    final List<Map<String, dynamic>> activeLoans = [];
+    final List<Map<String, dynamic>> completedLoans = [];
+
+    for (final table in ['borrow_records', 'borrows', 'circulation']) {
+      try {
+        final rows = await client.from(table).select();
+        usedTable = table;
+        final list = List<Map<String, dynamic>>.from(rows);
+        for (final row in list) {
+          if (!_rowBelongsToMember(
+            row,
+            memberId: memberId,
+            uid: cleanUid,
+            email: cleanEmail,
+            studentId: cleanStudentId,
+          )) {
+            continue;
+          }
+          final status = (row['status'] ?? '').toString().toLowerCase().trim();
+          if (status == 'returned' || status == 'completed' || status == 'archived') {
+            completedLoans.add(row);
+          } else {
+            activeLoans.add(row);
+          }
+        }
+        break;
+      } catch (_) {
+        // Try next candidate table
+      }
+    }
+
+    return (
+      profile: profile,
+      borrowTable: usedTable,
+      activeLoans: activeLoans,
+      completedLoans: completedLoans,
+    );
+  }
+
+  /// Extends a loan's `due_date` by 7 days in Supabase.
+  static Future<DateTime> renewMemberLoan({
+    required String table,
+    required dynamic loanId,
+    required DateTime currentDueDate,
+  }) async {
+    final newDue = currentDueDate.add(const Duration(days: 7));
+    await client
+        .from(table)
+        .update({'due_date': newDue.toIso8601String()})
+        .eq('id', loanId);
+    return newDue;
+  }
+
+  /// Submits a borrow or reservation request from a member into Supabase `requests` table
+  /// with `status: 'pending'` so it appears for Admin approval.
+  static Future<void> submitBookRequest({
+    String? uid,
+    String? email,
+    dynamic bookId,
+    required String bookTitle,
+    String requestType = 'borrow',
+  }) async {
+    final profile = await fetchMemberProfile(uid: uid, email: email);
+    final memberId = profile?['id'];
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = ((profile?['email'] ?? email) ?? '').toString().trim();
+    final cleanStudentId =
+        ((profile?['student_id'] ?? profile?['studentId']) ?? '').toString().trim();
+    final cleanTitle = bookTitle.trim();
+
+    // Prevent duplicate active/pending requests for the same book by the same member
+    try {
+      final existing = await client.from('requests').select();
+      final list = List<Map<String, dynamic>>.from(existing);
+      final alreadyRequested = list.any((r) {
+        final belongs = _rowBelongsToMember(
+          r,
+          memberId: memberId?.toString().trim() ?? '',
+          uid: cleanUid,
+          email: cleanEmail.toLowerCase(),
+          studentId: cleanStudentId.toLowerCase(),
+        );
+        if (!belongs) return false;
+        final status = (r['status'] ?? '').toString().toLowerCase().trim();
+        if (status != 'pending' && status != 'accepted' && status != 'ready' && status != 'approved') {
+          return false;
+        }
+        final rBookId = r['book_id']?.toString().trim() ?? '';
+        final rTitle = (r['book_title'] ?? '').toString().trim().toLowerCase();
+        if (bookId != null && rBookId == bookId.toString().trim()) return true;
+        return rTitle == cleanTitle.toLowerCase();
+      });
+
+      if (alreadyRequested) {
+        throw Exception('You already have an active request for "$cleanTitle".');
+      }
+    } catch (e) {
+      if (e.toString().contains('already have an active request')) rethrow;
+    }
+
+    final int? parsedBookId = bookId is int
+        ? bookId
+        : (bookId != null ? int.tryParse(bookId.toString()) : null);
+    final int? parsedMemberId = memberId is int
+        ? memberId
+        : (memberId != null ? int.tryParse(memberId.toString()) : null);
+
+    await client.from('requests').insert({
+      if (parsedMemberId != null) 'member_id': parsedMemberId,
+      if (cleanUid.isNotEmpty) 'firebase_uid': cleanUid,
+      if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+      if (cleanStudentId.isNotEmpty) 'student_id': cleanStudentId,
+      if (parsedBookId != null) 'book_id': parsedBookId,
+      'book_title': cleanTitle,
+      'status': 'pending',
+    });
+
+    // Also create an admin notification in Supabase `notifications`
+    final memberName =
+        (profile?['full_name'] ?? profile?['fullName'] ?? profile?['name'] ?? '')
+            .toString()
+            .trim();
+    final memberLabel = memberName.isNotEmpty
+        ? memberName
+        : (cleanEmail.isNotEmpty ? cleanEmail : 'A member');
+    try {
+      await client.from('notifications').insert({
+        if (parsedMemberId != null) 'member_id': parsedMemberId,
+        if (cleanUid.isNotEmpty) 'firebase_uid': cleanUid,
+        if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+        if (cleanStudentId.isNotEmpty) 'student_id': cleanStudentId,
+        'target': 'admin',
+        'type': 'borrow_request',
+        'title': 'New Borrow Request: $cleanTitle',
+        'message': '$memberLabel requested to borrow "$cleanTitle".',
+        'book_title': cleanTitle,
+        'is_read': false,
+      });
+    } catch (e) {
+      debugPrint('Supabase admin request notification insert skipped: $e');
+    }
+  }
+
+  // ----------------------------------------------------
+  // Admin Notifications & Request Approvals
+  // ----------------------------------------------------
+  static Future<List<Map<String, dynamic>>> fetchAdminRequests() async {
+    try {
+      final rows = await client
+          .from('requests')
+          .select()
+          .order('created_at', ascending: false);
+      return List<Map<String, dynamic>>.from(rows);
+    } catch (e) {
+      debugPrint('Supabase fetchAdminRequests error: $e');
+      rethrow;
+    }
+  }
+
+  /// Accepts a member's borrow request and creates a "Your book is ready, Please collect from library"
+  /// notification for that member in Supabase `notifications`.
+  static Future<void> acceptMemberRequest(Map<String, dynamic> request) async {
+    final requestId = request['id'];
+    if (requestId == null) return;
+
+    await client.from('requests').update({
+      'status': 'accepted',
+      'updated_at': DateTime.now().toIso8601String(),
+    }).eq('id', requestId);
+
+    final bookTitle = (request['book_title'] ?? 'Requested Book').toString().trim();
+    final memberId = request['member_id'];
+    final firebaseUid = (request['firebase_uid'] ?? '').toString().trim();
+    final email = (request['email'] ?? '').toString().trim();
+    final studentId = (request['student_id'] ?? '').toString().trim();
+
+    await client.from('notifications').insert({
+      if (memberId != null) 'member_id': memberId,
+      if (firebaseUid.isNotEmpty) 'firebase_uid': firebaseUid,
+      if (email.isNotEmpty) 'email': email,
+      if (studentId.isNotEmpty) 'student_id': studentId,
+      'target': 'member',
+      'type': 'request_accepted',
+      'title': bookTitle,
+      'message': 'Your book is ready, Please collect from library',
+      'book_title': bookTitle,
+      'is_read': false,
+    });
+  }
+
+  /// Rejects a member's borrow request and notifies the member.
+  static Future<void> rejectMemberRequest(Map<String, dynamic> request) async {
+    final requestId = request['id'];
+    if (requestId == null) return;
+
+    await client.from('requests').update({
+      'status': 'rejected',
+      'updated_at': DateTime.now().toIso8601String(),
+    }).eq('id', requestId);
+
+    final bookTitle = (request['book_title'] ?? 'Requested Book').toString().trim();
+    final memberId = request['member_id'];
+    final firebaseUid = (request['firebase_uid'] ?? '').toString().trim();
+    final email = (request['email'] ?? '').toString().trim();
+    final studentId = (request['student_id'] ?? '').toString().trim();
+
+    await client.from('notifications').insert({
+      if (memberId != null) 'member_id': memberId,
+      if (firebaseUid.isNotEmpty) 'firebase_uid': firebaseUid,
+      if (email.isNotEmpty) 'email': email,
+      if (studentId.isNotEmpty) 'student_id': studentId,
+      'target': 'member',
+      'type': 'general',
+      'title': 'Request Declined: $bookTitle',
+      'message': 'Your borrow request for "$bookTitle" could not be approved at this time.',
+      'book_title': bookTitle,
+      'is_read': false,
+    });
+  }
+
+  /// Sends a broadcast announcement/alert from Admin to all members.
+  static Future<void> sendBroadcastNotification({
+    required String title,
+    required String message,
+  }) async {
+    await client.from('notifications').insert({
+      'target': 'all',
+      'type': 'general',
+      'title': title.trim(),
+      'message': message.trim(),
+      'is_read': false,
+    });
+  }
+
+  /// Fetches active loans that are due tomorrow, due today, or overdue for Admin monitoring.
+  static Future<List<Map<String, dynamic>>> fetchAdminDueAlerts() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final List<Map<String, dynamic>> alerts = [];
+
+    for (final table in ['borrow_records', 'borrows', 'circulation']) {
+      try {
+        final rows = await client.from(table).select();
+        for (final row in List<Map<String, dynamic>>.from(rows)) {
+          final status = (row['status'] ?? '').toString().toLowerCase().trim();
+          if (status == 'returned' || status == 'completed' || status == 'archived') {
+            continue;
+          }
+          final rawDue = (row['due_date'] ?? row['dueDate'] ?? row['return_date'] ?? '')
+              .toString()
+              .trim();
+          final parsed = DateTime.tryParse(rawDue);
+          if (parsed == null) continue;
+          final dueDay = DateTime(parsed.year, parsed.month, parsed.day);
+          final daysLeft = dueDay.difference(today).inDays;
+          if (daysLeft <= 1) {
+            alerts.add({
+              ...row,
+              'days_left': daysLeft,
+              'formatted_due':
+                  '${parsed.year}-${parsed.month.toString().padLeft(2, '0')}-${parsed.day.toString().padLeft(2, '0')}',
+            });
+          }
+        }
+        break;
+      } catch (_) {
+        // Try next table
+      }
+    }
+    return alerts;
+  }
+
+  // ----------------------------------------------------
+  // Circulation: Issue & Return Books
+  // ----------------------------------------------------
+  static Future<List<Map<String, dynamic>>> fetchAllBorrowRecords() async {
+    try {
+      final rows = await client
+          .from('borrow_records')
+          .select()
+          .order('created_at', ascending: false);
+      return List<Map<String, dynamic>>.from(rows);
+    } catch (e) {
+      debugPrint('Supabase fetchAllBorrowRecords error: $e');
+      rethrow;
+    }
+  }
+
+  /// Issues a book to a member in Supabase:
+  /// 1. Inserts into `borrow_records` (`status: 'borrowed'`)
+  /// 2. Decrements `books.available_copies` & increments `books.circulation`
+  /// 3. Increments `members.borrowed_now`
+  static Future<void> issueBookToMember({
+    required Map<String, dynamic> member,
+    required Map<String, dynamic> book,
+    required DateTime dueDate,
+  }) async {
+    final memberId = member['id'];
+    final firebaseUid = (member['firebase_uid'] ?? '').toString().trim();
+    final email = (member['email'] ?? '').toString().trim();
+    final studentId = (member['student_id'] ?? member['studentId'] ?? '').toString().trim();
+
+    final bookId = book['id'];
+    final bookTitle = (book['title'] ?? 'Book').toString().trim();
+    final author = (book['author'] ?? '').toString().trim();
+    final callNumber = (book['shelf_number'] ?? book['isbn'] ?? '').toString().trim();
+
+    final int? parsedMemberId = memberId is int
+        ? memberId
+        : (memberId != null ? int.tryParse(memberId.toString()) : null);
+    final int? parsedBookId = bookId is int
+        ? bookId
+        : (bookId != null ? int.tryParse(bookId.toString()) : null);
+
+    // 1. Insert into borrow_records
+    await client.from('borrow_records').insert({
+      if (parsedMemberId != null) 'member_id': parsedMemberId,
+      if (firebaseUid.isNotEmpty) 'firebase_uid': firebaseUid,
+      if (email.isNotEmpty) 'email': email,
+      if (studentId.isNotEmpty) 'student_id': studentId,
+      if (parsedBookId != null) 'book_id': parsedBookId,
+      'book_title': bookTitle,
+      if (author.isNotEmpty) 'author': author,
+      if (callNumber.isNotEmpty) 'call_number': callNumber,
+      'status': 'borrowed',
+      'due_date': dueDate.toIso8601String(),
+    });
+
+    // 2. Update book stock & circulation
+    if (bookId != null) {
+      final available = int.tryParse((book['available_copies'] ?? '0').toString()) ?? 0;
+      final circulation = int.tryParse((book['circulation'] ?? '0').toString()) ?? 0;
+      await client.from('books').update({
+        'available_copies': (available - 1).clamp(0, 9999),
+        'circulation': circulation + 1,
+      }).eq('id', bookId);
+    }
+
+    // 3. Increment member's borrowed_now
+    if (memberId != null) {
+      final borrowedNow = int.tryParse((member['borrowed_now'] ?? '0').toString()) ?? 0;
+      try {
+        await client.from('members').update({
+          'borrowed_now': borrowedNow + 1,
+        }).eq('id', memberId);
+      } catch (e) {
+        debugPrint('Supabase member borrowed_now update skipped: $e');
+      }
+    }
+
+    // 4. Mark any matching pending/accepted request as issued
+    try {
+      final reqs = await client.from('requests').select();
+      for (final r in List<Map<String, dynamic>>.from(reqs)) {
+        final status = (r['status'] ?? '').toString().toLowerCase().trim();
+        if (status != 'pending' && status != 'accepted' && status != 'approved' && status != 'ready') {
+          continue;
+        }
+        final belongs = _rowBelongsToMember(
+          r,
+          memberId: memberId?.toString().trim() ?? '',
+          uid: firebaseUid,
+          email: email.toLowerCase(),
+          studentId: studentId.toLowerCase(),
+        );
+        if (!belongs) continue;
+        final sameBook = (bookId != null && r['book_id']?.toString() == bookId.toString()) ||
+            (r['book_title'] ?? '').toString().trim().toLowerCase() == bookTitle.toLowerCase();
+        if (sameBook && r['id'] != null) {
+          await client.from('requests').update({
+            'status': 'issued',
+            'updated_at': DateTime.now().toIso8601String(),
+          }).eq('id', r['id']);
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Returns a borrowed book in Supabase:
+  /// 1. Updates `borrow_records.status = 'returned'`
+  /// 2. Increments `books.available_copies`
+  /// 3. Increments `members.books_read` and decrements `members.borrowed_now`
+  static Future<void> returnBookFromMember(Map<String, dynamic> loan) async {
+    final loanId = loan['id'];
+    if (loanId == null) return;
+
+    // 1. Mark borrow_records row as returned
+    await client.from('borrow_records').update({
+      'status': 'returned',
+    }).eq('id', loanId);
+
+    // 2. Restore available_copies on books
+    final bookId = loan['book_id'];
+    if (bookId != null) {
+      try {
+        final rows = await client
+            .from('books')
+            .select('id, available_copies, total_copies')
+            .eq('id', bookId)
+            .limit(1);
+        final list = List<Map<String, dynamic>>.from(rows);
+        if (list.isNotEmpty) {
+          final b = list.first;
+          final available = int.tryParse((b['available_copies'] ?? '0').toString()) ?? 0;
+          final total = int.tryParse((b['total_copies'] ?? '1').toString()) ?? 1;
+          await client.from('books').update({
+            'available_copies': (available + 1).clamp(0, total),
+          }).eq('id', bookId);
+        }
+      } catch (e) {
+        debugPrint('Supabase book return stock update skipped: $e');
+      }
+    }
+
+    // 3. Update member's books_read & borrowed_now
+    final memberId = loan['member_id'];
+    final email = (loan['email'] ?? '').toString().trim();
+    final uid = (loan['firebase_uid'] ?? '').toString().trim();
+    try {
+      Map<String, dynamic>? memberRow;
+      if (memberId != null) {
+        final rows = await client.from('members').select().eq('id', memberId).limit(1);
+        final list = List<Map<String, dynamic>>.from(rows);
+        if (list.isNotEmpty) memberRow = list.first;
+      }
+      memberRow ??= await fetchMemberProfile(uid: uid, email: email);
+      if (memberRow != null && memberRow['id'] != null) {
+        final booksRead = int.tryParse((memberRow['books_read'] ?? '0').toString()) ?? 0;
+        final borrowedNow = int.tryParse((memberRow['borrowed_now'] ?? '0').toString()) ?? 0;
+        await client.from('members').update({
+          'books_read': booksRead + 1,
+          'borrowed_now': (borrowedNow - 1).clamp(0, 9999),
+        }).eq('id', memberRow['id']);
+      }
+    } catch (e) {
+      debugPrint('Supabase member return stats update skipped: $e');
+    }
+  }
+
+  // ----------------------------------------------------
+  // Book Categories (optional Supabase `categories` table)
+  // ----------------------------------------------------
+  static Future<List<Map<String, dynamic>>> fetchCategories() async {
+    try {
+      final rows = await client.from('categories').select().order('name');
+      return List<Map<String, dynamic>>.from(rows);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> insertCategory({
+    required String name,
+    String description = '',
+  }) async {
+    try {
+      await client.from('categories').insert({
+        'name': name.trim(),
+        if (description.trim().isNotEmpty) 'description': description.trim(),
+      });
+    } catch (e) {
+      debugPrint('Supabase insertCategory skipped: $e');
+    }
+  }
+
+  // ----------------------------------------------------
+  // Authors & Publishers (Supabase `authors` & `publishers`)
+  // ----------------------------------------------------
+  static Future<List<Map<String, dynamic>>> fetchAuthors() async {
+    try {
+      final rows = await client.from('authors').select().order('name');
+      return List<Map<String, dynamic>>.from(rows);
+    } catch (e) {
+      debugPrint('Supabase fetchAuthors error: $e');
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> insertAuthor({
+    required String name,
+    String bio = '',
+  }) async {
+    final rows = await client
+        .from('authors')
+        .insert({
+          'name': name.trim(),
+          if (bio.trim().isNotEmpty) 'bio': bio.trim(),
+        })
+        .select()
+        .limit(1);
+    final list = List<Map<String, dynamic>>.from(rows);
+    return list.isNotEmpty ? list.first : {'name': name.trim(), 'bio': bio.trim()};
+  }
+
+  static Future<void> deleteAuthor(dynamic id) async {
+    await client.from('authors').delete().eq('id', id);
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchPublishers() async {
+    try {
+      final rows = await client.from('publishers').select().order('name');
+      return List<Map<String, dynamic>>.from(rows);
+    } catch (e) {
+      debugPrint('Supabase fetchPublishers error: $e');
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> insertPublisher({
+    required String name,
+    String address = '',
+    String contact = '',
+  }) async {
+    final rows = await client
+        .from('publishers')
+        .insert({
+          'name': name.trim(),
+          if (address.trim().isNotEmpty) 'address': address.trim(),
+          if (contact.trim().isNotEmpty) 'contact': contact.trim(),
+        })
+        .select()
+        .limit(1);
+    final list = List<Map<String, dynamic>>.from(rows);
+    return list.isNotEmpty
+        ? list.first
+        : {
+            'name': name.trim(),
+            'address': address.trim(),
+            'contact': contact.trim(),
+          };
+  }
+
+  static Future<void> deletePublisher(dynamic id) async {
+    await client.from('publishers').delete().eq('id', id);
+  }
+
   // ----------------------------------------------------
   // Admin Dashboard Real-Time Stats
   // ----------------------------------------------------

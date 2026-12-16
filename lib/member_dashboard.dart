@@ -1,10 +1,11 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'member_book_catalog.dart';
 import 'member_borrowing_history.dart';
 import 'member_profile.dart';
+import 'membernotification.dart';
 import 'book_reservation_member.dart';
-import 'placeholder_screen.dart';
-import 'screens/shared/notifications_screen.dart';
+import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
 import 'widgets/dashboard_welcome_header.dart';
@@ -23,6 +24,14 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
   String _memberSubtitle = 'Member • Active';
   String _initials = 'MB';
 
+  bool _isLoading = true;
+  String? _loadError;
+  List<Map<String, dynamic>> _activeLoans = [];
+  int _borrowedCount = 0;
+  int _pendingRequests = 0;
+  int _readyReservations = 0;
+  double _outstandingFines = 0.0;
+
   @override
   void initState() {
     super.initState();
@@ -37,8 +46,19 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
     Map<String, dynamic>? profile, {
     bool shouldSetState = true,
   }) {
+    final normalized = profile == null
+        ? null
+        : <String, dynamic>{
+            ...profile,
+            if ((profile['full_name'] ?? '').toString().trim().isNotEmpty &&
+                (profile['fullName'] ?? '').toString().trim().isEmpty)
+              'fullName': profile['full_name'],
+            if ((profile['student_id'] ?? '').toString().trim().isNotEmpty &&
+                (profile['studentId'] ?? '').toString().trim().isEmpty)
+              'studentId': profile['student_id'],
+          };
     final header = UserSessionService.resolveDashboardHeader(
-      profile,
+      normalized,
       isAdmin: false,
     );
     if (shouldSetState && mounted) {
@@ -55,10 +75,88 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
   }
 
   Future<void> _loadMemberData() async {
-    final profile = await UserSessionService.getCurrentUserProfile();
     if (mounted) {
-      _applyProfile(profile);
+      setState(() {
+        _loadError = null;
+      });
     }
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      final result = await SupabaseService.fetchMemberDashboardData(
+        uid: user?.uid,
+        email: user?.email,
+      );
+
+      if (!mounted) return;
+
+      final profile = result.profile;
+      if (profile != null) {
+        _applyProfile(profile, shouldSetState: false);
+      } else {
+        final fallback = await UserSessionService.getCurrentUserProfile(
+          forceRefresh: false,
+        );
+        if (!mounted) return;
+        _applyProfile(fallback, shouldSetState: false);
+      }
+
+      final fallbackBorrowed = int.tryParse(
+            (profile?['borrowed_now'] ?? profile?['borrowedNow'] ?? '0').toString(),
+          ) ??
+          0;
+
+      setState(() {
+        _activeLoans = result.activeLoans;
+        _borrowedCount = result.activeLoans.isNotEmpty
+            ? result.activeLoans.length
+            : fallbackBorrowed;
+        _pendingRequests = result.pendingRequests;
+        _readyReservations = result.readyReservations;
+        _outstandingFines = result.outstandingFines;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final errText = e.toString().toLowerCase();
+      final friendly = (errText.contains('socketexception') ||
+              errText.contains('failed host lookup') ||
+              errText.contains('clientexception'))
+          ? 'Could not reach Supabase. Check your internet connection.'
+          : 'Could not load dashboard data from Supabase.';
+      setState(() {
+        _isLoading = false;
+        _loadError = friendly;
+      });
+    }
+  }
+
+  String _readLoanField(Map<String, dynamic> loan, List<String> keys, {String fallback = ''}) {
+    for (final key in keys) {
+      final value = loan[key];
+      if (value != null && value.toString().trim().isNotEmpty) {
+        return value.toString().trim();
+      }
+    }
+    return fallback;
+  }
+
+  DateTime? _parseDueDate(Map<String, dynamic> loan) {
+    final raw = _readLoanField(loan, ['due_date', 'dueDate', 'return_date', 'returnDate']);
+    if (raw.isEmpty) return null;
+    return DateTime.tryParse(raw);
+  }
+
+  int _dueSoonCount() {
+    final now = DateTime.now();
+    int count = 0;
+    for (final loan in _activeLoans) {
+      final due = _parseDueDate(loan);
+      if (due != null && due.difference(now).inDays <= 3) {
+        count++;
+      }
+    }
+    return count;
   }
 
   @override
@@ -91,361 +189,213 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                MaterialPageRoute(builder: (_) => const MemberNotificationScreen()),
               );
             },
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Dynamic Welcome Profile Card
-            DashboardWelcomeHeader(
-              name: _memberName,
-              fallbackName: 'Member',
-              subtitle: _memberSubtitle,
-              initials: _initials,
-              fallbackInitials: 'MB',
-              showActiveIndicator: true,
-              onTap: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const MemberProfileScreen()),
-                );
-                _loadMemberData();
-              },
-              trailing: InkWell(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const PlaceholderScreen(title: 'Digital Patron Pass'),
-                    ),
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.shade50,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(Icons.qr_code_2, color: Colors.blue.shade800, size: 24),
-                      Text(
-                        'Pass',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: Colors.blue.shade800,
-                          fontWeight: FontWeight.bold,
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _loadMemberData,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_loadError != null)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _loadError!,
+                                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _loadMemberData,
+                              child: const Text('Retry'),
+                            ),
+                          ],
                         ),
                       ),
+
+                    // Dynamic Welcome Profile Card (no scan button)
+                    DashboardWelcomeHeader(
+                      name: _memberName,
+                      fallbackName: 'Member',
+                      subtitle: _memberSubtitle,
+                      initials: _initials,
+                      fallbackInitials: 'MB',
+                      showActiveIndicator: true,
+                      onTap: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const MemberProfileScreen()),
+                        );
+                        _loadMemberData();
+                      },
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Upcoming Due Date Banner (shown when there is an active loan)
+                    if (_activeLoans.isNotEmpty) ...[
+                      _buildUpcomingDueBanner(isDark, _activeLoans.first),
+                      const SizedBox(height: 16),
                     ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
 
-            // Search Bar
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    readOnly: true,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const MemberCatalogScreen()),
-                      );
-                    },
-                    decoration: InputDecoration(
-                      hintText: 'Search books, authors, or publishers',
-                      hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-                      prefixIcon: Icon(Icons.search, color: Colors.grey.shade500),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                    // Grid Stats Cards
+                    GridView.count(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      childAspectRatio: 1.5,
+                      children: [
+                        _buildStatCard(
+                          'Borrowed Books',
+                          '$_borrowedCount Active',
+                          _dueSoonCount() > 0
+                              ? '${_dueSoonCount()} due soon'
+                              : 'All on schedule',
+                          Icons.menu_book,
+                          Colors.blue.shade700,
+                          _dueSoonCount() > 0,
+                          isDark: isDark,
+                          onTap: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberHistoryScreen()));
+                          },
+                        ),
+                        _buildStatCard(
+                          'My Requests',
+                          '$_pendingRequests Pending',
+                          _pendingRequests > 0 ? 'In retrieval queue' : 'No pending requests',
+                          Icons.assignment_outlined,
+                          Colors.blue.shade700,
+                          false,
+                          isDark: isDark,
+                          onTap: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberReservationScreen()));
+                          },
+                        ),
+                        _buildStatCard(
+                          'Reservations',
+                          '$_readyReservations Ready',
+                          _readyReservations > 0 ? 'Ready for pickup' : 'None ready yet',
+                          Icons.bookmark_border,
+                          Colors.blue.shade700,
+                          false,
+                          isDark: isDark,
+                          onTap: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberReservationScreen()));
+                          },
+                        ),
+                        _buildStatCard(
+                          'Outstanding Fines',
+                          '\$${_outstandingFines.toStringAsFixed(2)}',
+                          _outstandingFines <= 0 ? 'Account Clear' : 'Payment Due',
+                          Icons.account_balance_wallet_outlined,
+                          _outstandingFines <= 0 ? Colors.green : Colors.redAccent,
+                          _outstandingFines > 0,
+                          isClear: _outstandingFines <= 0,
+                          isDark: isDark,
+                          onTap: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberProfileScreen()));
+                          },
+                        ),
+                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => const PlaceholderScreen(title: 'Catalog Filters')));
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(Icons.tune, color: Colors.blue.shade700, size: 20),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
+                    const SizedBox(height: 20),
 
-            // Upcoming Due Date Banner
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.blue.shade200),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(Icons.hourglass_bottom, color: Colors.blue.shade700),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    // My Current Loans Section
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Row(
                           children: [
                             Text(
-                              'UPCOMING DUE DATE',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
+                              'My Current Loans',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.red.shade50,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                '2 Days Left',
-                                style: TextStyle(color: Colors.red, fontSize: 9, fontWeight: FontWeight.bold),
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(color: Colors.blue.shade100, shape: BoxShape.circle),
+                              child: Text(
+                                '$_borrowedCount',
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Introduction to Algorithms',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.blue.shade900),
-                        ),
-                        Text(
-                          'Return or extend by Oct 24, 2024',
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                        GestureDetector(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const MemberHistoryScreen()),
+                            );
+                          },
+                          child: Text(
+                            'View All>',
+                            style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  ElevatedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Loan renewal requested!'), backgroundColor: Colors.green),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.blue.shade700,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      elevation: 0,
-                    ),
-                    child: const Text('Renew', style: TextStyle(fontSize: 12, color: Colors.white)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
-            // Grid Stats Cards
-            GridView.count(
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.5,
-              children: [
-                _buildStatCard(
-                  'Borrowed Books',
-                  '3 Active',
-                  '1 due soon',
-                  Icons.menu_book,
-                  Colors.blue.shade700,
-                  true,
-                  onTap: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberHistoryScreen()));
-                  },
-                ),
-                _buildStatCard(
-                  'My Requests',
-                  '1 Pending',
-                  'Shelf retrieval in queue',
-                  Icons.assignment_outlined,
-                  Colors.blue.shade700,
-                  false,
-                  onTap: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberReservationScreen()));
-                  },
-                ),
-                _buildStatCard(
-                  'Reservations',
-                  '2 Ready',
-                  'Ready at Desk A',
-                  Icons.bookmark_border,
-                  Colors.blue.shade700,
-                  false,
-                  onTap: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberReservationScreen()));
-                  },
-                ),
-                _buildStatCard(
-                  'Outstanding Fines',
-                  '\$0.00',
-                  'Account Clear',
-                  Icons.account_balance_wallet_outlined,
-                  Colors.green,
-                  false,
-                  isClear: true,
-                  onTap: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberProfileScreen()));
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // My Current Loans Section
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'My Current Loans',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(color: Colors.blue.shade100, shape: BoxShape.circle),
-                      child: Text('3', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue.shade900)),
-                    ),
-                  ],
-                ),
-                GestureDetector(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const MemberHistoryScreen()),
-                    );
-                  },
-                  child: Text(
-                    'View All>',
-                    style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Loan Item Card
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                    if (_activeLoans.isEmpty)
                       Container(
-                        width: 50,
-                        height: 70,
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: Colors.grey.shade200,
-                          borderRadius: BorderRadius.circular(8),
+                          color: isDark ? Theme.of(context).cardColor : Colors.white,
+                          borderRadius: BorderRadius.circular(16),
                         ),
-                        child: Icon(Icons.book, color: Colors.grey.shade400),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Introduction to Algorithms',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.blue.shade900),
-                            ),
-                            Text(
-                              'Thomas H. Cormen, et al.',
-                              style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
-                            ),
+                            Icon(Icons.menu_book_outlined, size: 32, color: Colors.grey.shade400),
                             const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.red.shade50,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Text(
-                                    'Due Oct 24 (2 days)',
-                                    style: TextStyle(color: Colors.red, fontSize: 10, fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text('Call: QA76.6', style: TextStyle(color: Colors.grey.shade500, fontSize: 10)),
-                              ],
+                            Text(
+                              'No active loans right now',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Browse the catalog to borrow a book.',
+                              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Loan renewed 1x', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
-                      ElevatedButton(
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Loan renewed successfully!'), backgroundColor: Colors.green),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blue.shade100,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                        child: Text('Renew', style: TextStyle(color: Colors.blue.shade800, fontSize: 12, fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                ],
+                      )
+                    else
+                      ..._activeLoans.map((loan) => _buildLoanCard(isDark, loan)),
+                    const SizedBox(height: 20),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 20),
-          ],
-        ),
-      ),
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         currentIndex: 0,
@@ -457,7 +407,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
           } else if (index == 2) { // My Books / History
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberHistoryScreen()));
           } else if (index == 3) { // Alerts
-            Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberNotificationScreen()));
           } else if (index == 4) { // Profile
             await Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberProfileScreen()));
             _loadMemberData();
@@ -474,6 +424,194 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
     );
   }
 
+  Widget _buildUpcomingDueBanner(bool isDark, Map<String, dynamic> loan) {
+    final title = _readLoanField(loan, ['book_title', 'title', 'bookName'], fallback: 'Borrowed Book');
+    final dueDate = _parseDueDate(loan);
+    final daysLeft = dueDate?.difference(DateTime.now()).inDays;
+    final dueLabel = daysLeft == null
+        ? 'Active Loan'
+        : daysLeft < 0
+            ? 'Overdue'
+            : '$daysLeft Days Left';
+    final dueDateStr = dueDate != null
+        ? 'Return or extend by ${dueDate.year}-${dueDate.month.toString().padLeft(2, '0')}-${dueDate.day.toString().padLeft(2, '0')}'
+        : 'Check due date in My Books';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? Theme.of(context).cardColor : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.blue.shade200),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.hourglass_bottom, color: Colors.blue.shade700),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'UPCOMING DUE DATE',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        dueLabel,
+                        style: const TextStyle(color: Colors.red, fontSize: 9, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+                  ),
+                ),
+                Text(
+                  dueDateStr,
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Loan renewal requested!'), backgroundColor: Colors.green),
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.blue.shade700,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              elevation: 0,
+            ),
+            child: const Text('Renew', style: TextStyle(fontSize: 12, color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoanCard(bool isDark, Map<String, dynamic> loan) {
+    final title = _readLoanField(loan, ['book_title', 'title', 'bookName'], fallback: 'Borrowed Book');
+    final author = _readLoanField(loan, ['author', 'book_author'], fallback: 'Library Collection');
+    final callNumber = _readLoanField(loan, ['call_number', 'shelf_number', 'isbn']);
+    final dueDate = _parseDueDate(loan);
+    final dueText = dueDate != null
+        ? 'Due ${dueDate.month}/${dueDate.day}/${dueDate.year}'
+        : 'Active';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? Theme.of(context).cardColor : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 50,
+                height: 70,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade200,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.book, color: Colors.grey.shade400),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+                      ),
+                    ),
+                    Text(
+                      author,
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            dueText,
+                            style: const TextStyle(color: Colors.red, fontSize: 10, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        if (callNumber.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Text('Call: $callNumber', style: TextStyle(color: Colors.grey.shade500, fontSize: 10)),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Status: Borrowed', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
+              ElevatedButton(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Loan renewed successfully!'), backgroundColor: Colors.green),
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue.shade100,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: Text('Renew', style: TextStyle(color: Colors.blue.shade800, fontSize: 12, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStatCard(
     String title,
     String value,
@@ -482,6 +620,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
     Color iconColor,
     bool hasAlert, {
     bool isClear = false,
+    bool isDark = false,
     VoidCallback? onTap,
   }) {
     return InkWell(
@@ -490,7 +629,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: isDark ? Theme.of(context).cardColor : Colors.white,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -505,7 +644,14 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
               ],
             ),
             const SizedBox(height: 4),
-            Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.blue.shade900)),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+              ),
+            ),
             const SizedBox(height: 4),
             Row(
               children: [

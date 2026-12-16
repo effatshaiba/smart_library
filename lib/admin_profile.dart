@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'admin_dashboard.dart';
+import 'adminnotification.dart';
 import 'book_catalog_admin.dart';
 import 'circulation.dart';
 import 'placeholder_screen.dart';
@@ -1054,6 +1055,11 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
             Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const CirculationScreen()),
+            );
+          } else if (index == 3) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AdminNotificationScreen()),
             );
           }
         },

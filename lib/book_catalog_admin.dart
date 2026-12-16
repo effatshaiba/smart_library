@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'admin_dashboard.dart';
 import 'circulation.dart';
 import 'admin_profile.dart';
+import 'adminnotification.dart';
 import 'constants/book_categories.dart';
 import 'placeholder_screen.dart';
-import 'screens/shared/notifications_screen.dart';
 import 'add_book.dart';
 import 'services/supabase_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
@@ -29,6 +29,8 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
   String _searchQuery = '';
   String _selectedCategoryChip = 'All Books';
   String? _selectedCategory;
+  String? _selectedAuthor;
+  String? _selectedPublisher;
   bool _isLoading = true;
 
   // Initial fallback books to ensure rich UI if database is freshly created or empty
@@ -69,6 +71,8 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
   ];
 
   List<Map<String, dynamic>> _allBooks = [];
+  List<Map<String, dynamic>> _authors = [];
+  List<Map<String, dynamic>> _publishers = [];
 
   @override
   void initState() {
@@ -90,6 +94,30 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     try {
       final fetch = widget.fetchBooks ?? SupabaseService.fetchBooks;
       final supabaseBooks = await fetch();
+      final customCategories = await SupabaseService.fetchCategories();
+
+      List<Map<String, dynamic>> fetchedAuthors = [];
+      List<Map<String, dynamic>> fetchedPublishers = [];
+      try {
+        fetchedAuthors = await SupabaseService.fetchAuthors();
+      } catch (_) {}
+      try {
+        fetchedPublishers = await SupabaseService.fetchPublishers();
+      } catch (_) {}
+
+      for (final cat in customCategories) {
+        final name = (cat['name'] ?? '').toString().trim();
+        final desc = (cat['description'] ?? '').toString().trim();
+        if (name.isNotEmpty) {
+          BookCategories.addCategory(name, description: desc);
+        }
+      }
+      for (final b in supabaseBooks) {
+        final catName = (b['category'] ?? '').toString().trim();
+        if (catName.isNotEmpty) {
+          BookCategories.addCategory(catName);
+        }
+      }
 
       if (mounted) {
         setState(() {
@@ -98,6 +126,8 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
           } else {
             _allBooks = List<Map<String, dynamic>>.from(_defaultBooks);
           }
+          _authors = fetchedAuthors;
+          _publishers = fetchedPublishers;
           _isLoading = false;
         });
       }
@@ -134,6 +164,13 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
           book['category'],
           _selectedCategory,
         );
+      }
+      if (_selectedAuthor != null) {
+        return author.contains(_selectedAuthor!.trim().toLowerCase());
+      }
+      if (_selectedPublisher != null) {
+        final pub = (book['publisher'] ?? '').toString().toLowerCase();
+        return pub.contains(_selectedPublisher!.trim().toLowerCase());
       }
 
       return true;
@@ -253,7 +290,7 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                MaterialPageRoute(builder: (_) => const AdminNotificationScreen()),
               );
             },
           ),
@@ -333,11 +370,15 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                     _buildChip(
                       'All Books',
                       _selectedCategoryChip == 'All Books' &&
-                          _selectedCategory == null,
+                          _selectedCategory == null &&
+                          _selectedAuthor == null &&
+                          _selectedPublisher == null,
                       onTap: () {
                         setState(() {
                           _selectedCategoryChip = 'All Books';
                           _selectedCategory = null;
+                          _selectedAuthor = null;
+                          _selectedPublisher = null;
                         });
                       },
                     ),
@@ -352,26 +393,24 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                       onTap: _showFilterBottomSheet,
                     ),
                     _buildChip(
-                      'Authors',
-                      _selectedCategoryChip == 'Authors' &&
-                          _selectedCategory == null,
-                      onTap: () {
-                        setState(() {
-                          _selectedCategoryChip = 'Authors';
-                          _selectedCategory = null;
-                        });
-                      },
+                      _selectedAuthor != null
+                          ? 'Author: $_selectedAuthor'
+                          : 'Authors',
+                      _selectedCategoryChip == 'Authors' ||
+                          _selectedAuthor != null,
+                      icon: Icons.person_outline,
+                      showDropdownIcon: true,
+                      onTap: _showAuthorsBottomSheet,
                     ),
                     _buildChip(
-                      'Publishers',
-                      _selectedCategoryChip == 'Publishers' &&
-                          _selectedCategory == null,
-                      onTap: () {
-                        setState(() {
-                          _selectedCategoryChip = 'Publishers';
-                          _selectedCategory = null;
-                        });
-                      },
+                      _selectedPublisher != null
+                          ? 'Publisher: $_selectedPublisher'
+                          : 'Publishers',
+                      _selectedCategoryChip == 'Publishers' ||
+                          _selectedPublisher != null,
+                      icon: Icons.business_outlined,
+                      showDropdownIcon: true,
+                      onTap: _showPublishersBottomSheet,
                     ),
                   ],
                 ),
@@ -521,7 +560,7 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
           } else if (index == 3) {
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (context) => const NotificationsScreen()),
+              MaterialPageRoute(builder: (context) => const AdminNotificationScreen()),
             );
           } else if (index == 4) {
             Navigator.push(
@@ -539,6 +578,354 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
         ],
       ),
     );
+  }
+
+  void _showAuthorsBottomSheet() {
+    _showEntityBottomSheet(
+      title: 'Select Author',
+      selectedValue: _selectedAuthor,
+      items: _authors,
+      icon: Icons.person_outline,
+      emptyLabel: 'No authors added yet.',
+      addButtonLabel: 'Add New Author',
+      subtitleBuilder: (item) {
+        final name = (item['name'] ?? '').toString().trim();
+        final bio = (item['bio'] ?? '').toString().trim();
+        final count = _allBooks
+            .where((b) => (b['author'] ?? '').toString().toLowerCase().contains(name.toLowerCase()))
+            .length;
+        return [
+          if (bio.isNotEmpty) bio,
+          '$count book${count == 1 ? '' : 's'} in catalog',
+        ].join(' • ');
+      },
+      onReset: () {
+        setState(() {
+          _selectedAuthor = null;
+          _selectedCategoryChip = 'All Books';
+        });
+      },
+      onSelect: (name) {
+        setState(() {
+          _selectedAuthor = name;
+          _selectedCategory = null;
+          _selectedPublisher = null;
+          _selectedCategoryChip = 'Authors';
+        });
+      },
+      onAddNew: (sheetSetState) => _showAddAuthorDialog(sheetSetState),
+    );
+  }
+
+  void _showPublishersBottomSheet() {
+    _showEntityBottomSheet(
+      title: 'Select Publisher',
+      selectedValue: _selectedPublisher,
+      items: _publishers,
+      icon: Icons.business_outlined,
+      emptyLabel: 'No publishers added yet.',
+      addButtonLabel: 'Add New Publisher',
+      subtitleBuilder: (item) {
+        final name = (item['name'] ?? '').toString().trim();
+        final address = (item['address'] ?? '').toString().trim();
+        final contact = (item['contact'] ?? '').toString().trim();
+        final count = _allBooks
+            .where((b) => (b['publisher'] ?? '').toString().toLowerCase().contains(name.toLowerCase()))
+            .length;
+        return [
+          if (address.isNotEmpty) address,
+          if (contact.isNotEmpty) contact,
+          '$count book${count == 1 ? '' : 's'} in catalog',
+        ].join(' • ');
+      },
+      onReset: () {
+        setState(() {
+          _selectedPublisher = null;
+          _selectedCategoryChip = 'All Books';
+        });
+      },
+      onSelect: (name) {
+        setState(() {
+          _selectedPublisher = name;
+          _selectedCategory = null;
+          _selectedAuthor = null;
+          _selectedCategoryChip = 'Publishers';
+        });
+      },
+      onAddNew: (sheetSetState) => _showAddPublisherDialog(sheetSetState),
+    );
+  }
+
+  void _showEntityBottomSheet({
+    required String title,
+    required String? selectedValue,
+    required List<Map<String, dynamic>> items,
+    required IconData icon,
+    required String emptyLabel,
+    required String addButtonLabel,
+    required String Function(Map<String, dynamic>) subtitleBuilder,
+    required VoidCallback onReset,
+    required ValueChanged<String> onSelect,
+    required Future<void> Function(StateSetter) onAddNew,
+  }) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, sheetSetState) {
+          final currentItems = title == 'Select Author' ? _authors : _publishers;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 14),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blue.shade900,
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (selectedValue != null)
+                            TextButton(
+                              onPressed: () {
+                                onReset();
+                                Navigator.pop(ctx);
+                              },
+                              child: Text(
+                                'All Books',
+                                style: TextStyle(
+                                  color: Colors.blue.shade700,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Divider(),
+                  const SizedBox(height: 6),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (currentItems.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              child: Text(
+                                emptyLabel,
+                                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                              ),
+                            )
+                          else
+                            ...currentItems.map((item) {
+                              final name = (item['name'] ?? '').toString().trim();
+                              final subtitle = subtitleBuilder(item);
+                              final isSelected = selectedValue != null &&
+                                  selectedValue.trim().toLowerCase() == name.toLowerCase();
+
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () {
+                                    onSelect(name);
+                                    Navigator.pop(ctx);
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? Colors.blue.shade50
+                                          : const Color(0xFFF8FAFC),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: isSelected
+                                            ? Colors.blue.shade700
+                                            : Colors.grey.shade200,
+                                        width: isSelected ? 1.5 : 1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: isSelected
+                                                ? Colors.blue.shade700
+                                                : Colors.blue.shade50,
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: Icon(
+                                            icon,
+                                            size: 20,
+                                            color: isSelected
+                                                ? Colors.white
+                                                : Colors.blue.shade700,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                name,
+                                                style: TextStyle(
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.blue.shade900,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                subtitle,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: Colors.grey.shade600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (isSelected) ...[
+                                          const SizedBox(width: 8),
+                                          Icon(
+                                            Icons.check_circle,
+                                            color: Colors.blue.shade700,
+                                            size: 20,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          const SizedBox(height: 4),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => onAddNew(sheetSetState),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.blue.shade50,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: Colors.blue.shade300,
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.add_circle_outline,
+                                    color: Colors.blue.shade700,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    addButtonLabel,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.blue.shade800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showAddAuthorDialog(StateSetter sheetSetState) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _AddAuthorDialog(),
+    );
+    if (saved == true && mounted) {
+      await _loadBooks();
+      sheetSetState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Author added to Supabase!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showAddPublisherDialog(StateSetter sheetSetState) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _AddPublisherDialog(),
+    );
+    if (saved == true && mounted) {
+      await _loadBooks();
+      sheetSetState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Publisher added to Supabase!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildChip(
@@ -825,6 +1212,41 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     }
   }
 
+  Future<void> _showAddCategoryDialog(StateSetter sheetSetState) async {
+    final added = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => const _AddCategoryDialog(),
+    );
+    if (added == null || !mounted) return;
+
+    final name = added['name'] ?? '';
+    final desc = added['description'] ?? '';
+    final inserted = BookCategories.addCategory(name, description: desc);
+    if (!inserted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Category "$name" already exists.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    await SupabaseService.insertCategory(name: name, description: desc);
+    if (!mounted) return;
+    sheetSetState(() {});
+    setState(() {
+      _selectedCategory = name;
+      _selectedCategoryChip = 'Categories';
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Category "$name" added!'),
+        backgroundColor: Colors.green,
+      ),
+    );
+  }
+
   void _showFilterBottomSheet() {
     showModalBottomSheet(
       context: context,
@@ -833,8 +1255,9 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, sheetSetState) => SafeArea(
+          child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -897,104 +1320,428 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    children: BookCategories.items.map((cat) {
-                      final isSelected = BookCategories.matchesFilter(
-                        cat.name,
-                        _selectedCategory,
-                      );
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = cat.name;
-                              _selectedCategoryChip = 'Categories';
-                            });
-                            Navigator.pop(ctx);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? Colors.blue.shade50
-                                  : const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
+                    children: [
+                      ...BookCategories.items.map((cat) {
+                        final isSelected = BookCategories.matchesFilter(
+                          cat.name,
+                          _selectedCategory,
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              setState(() {
+                                _selectedCategory = cat.name;
+                                _selectedCategoryChip = 'Categories';
+                              });
+                              Navigator.pop(ctx);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
                                 color: isSelected
-                                    ? Colors.blue.shade700
-                                    : Colors.grey.shade200,
-                                width: isSelected ? 1.5 : 1,
+                                    ? Colors.blue.shade50
+                                    : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? Colors.blue.shade700
+                                      : Colors.grey.shade200,
+                                  width: isSelected ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? Colors.blue.shade700
+                                          : Colors.blue.shade50,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(
+                                      cat.icon,
+                                      size: 20,
+                                      color: isSelected
+                                          ? Colors.white
+                                          : Colors.blue.shade700,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cat.name,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.blue.shade900,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          cat.description,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isSelected) ...[
+                                    const SizedBox(width: 8),
+                                    Icon(
+                                      Icons.check_circle,
+                                      color: Colors.blue.shade700,
+                                      size: 20,
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: isSelected
-                                        ? Colors.blue.shade700
-                                        : Colors.blue.shade50,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Icon(
-                                    cat.icon,
-                                    size: 20,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : Colors.blue.shade700,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        cat.name,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.blue.shade900,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        cat.description,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: Colors.grey.shade600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (isSelected) ...[
-                                  const SizedBox(width: 8),
-                                  Icon(
-                                    Icons.check_circle,
-                                    color: Colors.blue.shade700,
-                                    size: 20,
-                                  ),
-                                ],
-                              ],
+                          ),
+                        );
+                      }),
+                      const SizedBox(height: 4),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => _showAddCategoryDialog(sheetSetState),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.blue.shade50,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: Colors.blue.shade300,
+                              width: 1.2,
                             ),
                           ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.add_circle_outline,
+                                color: Colors.blue.shade700,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Add New Category',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.blue.shade800,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      );
-                    }).toList(),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ],
           ),
         ),
+        ),
       ),
+    );
+  }
+}
+
+class _AddCategoryDialog extends StatefulWidget {
+  const _AddCategoryDialog();
+
+  @override
+  State<_AddCategoryDialog> createState() => _AddCategoryDialogState();
+}
+
+class _AddCategoryDialogState extends State<_AddCategoryDialog> {
+  final _nameController = TextEditingController();
+  final _descController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _descController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Book Category'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Category Name',
+              hintText: 'e.g. Biography',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _descController,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Description (Optional)',
+              hintText: 'Short description of books in this category',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade700),
+          onPressed: () {
+            final name = _nameController.text.trim();
+            if (name.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Please enter a category name.'),
+                  backgroundColor: Colors.redAccent,
+                ),
+              );
+              return;
+            }
+            Navigator.pop(context, {
+              'name': name,
+              'description': _descController.text.trim(),
+            });
+          },
+          child: const Text('Add Category', style: TextStyle(color: Colors.white)),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddAuthorDialog extends StatefulWidget {
+  const _AddAuthorDialog();
+
+  @override
+  State<_AddAuthorDialog> createState() => _AddAuthorDialogState();
+}
+
+class _AddAuthorDialogState extends State<_AddAuthorDialog> {
+  final _nameController = TextEditingController();
+  final _bioController = TextEditingController();
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _bioController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter author name.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    setState(() => _isSaving = true);
+    try {
+      await SupabaseService.insertAuthor(
+        name: name,
+        bio: _bioController.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save author: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Author'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Author Name',
+              hintText: 'e.g. Humayun Ahmed',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _bioController,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Bio / Specialty (Optional)',
+              hintText: 'e.g. Bengali novelist & dramatist',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade700),
+          onPressed: _isSaving ? null : _save,
+          child: Text(
+            _isSaving ? 'Saving...' : 'Save Author',
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddPublisherDialog extends StatefulWidget {
+  const _AddPublisherDialog();
+
+  @override
+  State<_AddPublisherDialog> createState() => _AddPublisherDialogState();
+}
+
+class _AddPublisherDialogState extends State<_AddPublisherDialog> {
+  final _nameController = TextEditingController();
+  final _addressController = TextEditingController();
+  final _contactController = TextEditingController();
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _addressController.dispose();
+    _contactController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter publisher name.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    setState(() => _isSaving = true);
+    try {
+      await SupabaseService.insertPublisher(
+        name: name,
+        address: _addressController.text.trim(),
+        contact: _contactController.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save publisher: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Publisher'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Publisher Name',
+              hintText: 'e.g. MIT Press',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _addressController,
+            decoration: const InputDecoration(
+              labelText: 'Address (Optional)',
+              hintText: 'e.g. Dhaka, Bangladesh',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _contactController,
+            decoration: const InputDecoration(
+              labelText: 'Contact / Email (Optional)',
+              hintText: 'e.g. info@publisher.com',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade700),
+          onPressed: _isSaving ? null : _save,
+          child: Text(
+            _isSaving ? 'Saving...' : 'Save Publisher',
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+      ],
     );
   }
 }

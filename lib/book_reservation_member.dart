@@ -1,20 +1,84 @@
 import 'dart:convert';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'member_dashboard.dart';
 import 'member_book_catalog.dart';
 import 'member_borrowing_history.dart';
 import 'member_profile.dart';
+import 'membernotification.dart';
 import 'placeholder_screen.dart';
-import 'screens/shared/notifications_screen.dart';
+import 'services/supabase_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
 
-class MemberReservationScreen extends StatelessWidget {
+class MemberReservationScreen extends StatefulWidget {
   final Map<String, dynamic>? book;
 
   const MemberReservationScreen({super.key, this.book});
 
   @override
+  State<MemberReservationScreen> createState() =>
+      _MemberReservationScreenState();
+}
+
+class _MemberReservationScreenState extends State<MemberReservationScreen> {
+  bool _isSubmitting = false;
+
+  Future<void> _submitRequest({
+    required dynamic bookId,
+    required String title,
+    required bool isAvailable,
+  }) async {
+    setState(() => _isSubmitting = true);
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      await SupabaseService.submitBookRequest(
+        uid: user?.uid,
+        email: user?.email,
+        bookId: bookId,
+        bookTitle: title,
+        requestType: isAvailable ? 'borrow' : 'reserve',
+      );
+
+      if (!mounted) return;
+      final actionMessage = isAvailable
+          ? 'Borrow request sent to admin for "$title"!'
+          : 'Reservation request sent to admin for "$title"!';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.check_circle, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(child: Text(actionMessage)),
+            ],
+          ),
+          backgroundColor:
+              isAvailable ? Colors.green.shade700 : Colors.blue.shade800,
+        ),
+      );
+      if (Navigator.canPop(context)) {
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final book = widget.book;
     final title = book?['title'] ?? 'Clean Architecture';
     final author = book?['author'] ?? 'Sarah Jenkins';
     final category = book?['category'] ?? 'Software Engineering';
@@ -216,39 +280,39 @@ class MemberReservationScreen extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () {
-                  final actionMessage = isAvailable
-                      ? 'Borrow request placed for "$title"!'
-                      : 'Reservation confirmed for "$title"! We will notify you when available.';
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Row(
-                        children: [
-                          const Icon(Icons.check_circle, color: Colors.white),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(actionMessage)),
-                        ],
-                      ),
-                      backgroundColor: isAvailable ? Colors.green.shade700 : Colors.blue.shade800,
-                    ),
-                  );
-                  if (Navigator.canPop(context)) {
-                    Navigator.pop(context);
-                  }
-                },
+                onPressed: _isSubmitting
+                    ? null
+                    : () => _submitRequest(
+                          bookId: book?['id'],
+                          title: title.toString(),
+                          isAvailable: isAvailable,
+                        ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: isAvailable ? Colors.blue.shade700 : Colors.orange.shade800,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   elevation: 2,
                 ),
-                icon: Icon(
-                  isAvailable ? Icons.book_outlined : Icons.bookmark_border,
-                  color: Colors.white,
-                  size: 20,
-                ),
+                icon: _isSubmitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        isAvailable ? Icons.book_outlined : Icons.bookmark_border,
+                        color: Colors.white,
+                        size: 20,
+                      ),
                 label: Text(
-                  isAvailable ? 'Request / Borrow This Book' : 'Reserve This Book',
+                  _isSubmitting
+                      ? 'Submitting...'
+                      : isAvailable
+                          ? 'Request / Borrow This Book'
+                          : 'Reserve This Book',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 15,
@@ -279,7 +343,7 @@ class MemberReservationScreen extends StatelessWidget {
           } else if (index == 2) {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberHistoryScreen()));
           } else if (index == 3) {
-            Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberNotificationScreen()));
           } else if (index == 4) {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberProfileScreen()));
           }

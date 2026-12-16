@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'book_catalog_admin.dart';
 import 'circulation.dart';
 import 'admin_profile.dart';
+import 'adminnotification.dart';
 import 'placeholder_screen.dart';
 import 'screens/admin/admin_members_screen.dart';
-import 'screens/shared/notifications_screen.dart';
 import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
@@ -107,12 +107,40 @@ class _AdminDashboardState extends State<AdminDashboard> {
         actions: [
           const DarkModeToggleButton(),
           IconButton(
-            icon: const Icon(Icons.notifications_outlined, color: Colors.grey),
-            onPressed: () {
-              Navigator.push(
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.notifications_outlined, color: Colors.grey),
+                if (_totalRequests > 0)
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(
+                        color: Colors.redAccent,
+                        shape: BoxShape.circle,
+                      ),
+                      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                      child: Text(
+                        '$_totalRequests',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            onPressed: () async {
+              await Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                MaterialPageRoute(builder: (_) => const AdminNotificationScreen()),
               );
+              _loadDashboardStats();
             },
           ),
         ],
@@ -185,6 +213,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     'Requests',
                     _isLoadingStats ? '...' : '$_totalRequests',
                     Icons.assignment,
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const AdminNotificationScreen()),
+                      );
+                      _loadDashboardStats();
+                    },
                   ),
                   _buildStatCard(
                     context,
@@ -217,10 +252,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
             );
             _loadDashboardStats();
           } else if (index == 3) { // Alerts / Notifications
-            Navigator.push(
+            await Navigator.push(
               context,
-              MaterialPageRoute(builder: (context) => const NotificationsScreen()),
+              MaterialPageRoute(builder: (context) => const AdminNotificationScreen()),
             );
+            _loadDashboardStats();
           } else if (index == 4) { // Admin Profile page
             await Navigator.push(
               context,

@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'member_dashboard.dart';
 import 'member_borrowing_history.dart';
 import 'member_profile.dart';
+import 'membernotification.dart';
 import 'book_reservation_member.dart';
 import 'constants/book_categories.dart';
 import 'placeholder_screen.dart';
-import 'screens/shared/notifications_screen.dart';
 import 'services/supabase_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
 
@@ -104,12 +104,37 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
     });
 
     try {
-      final supabaseBooks = await SupabaseService.fetchBooks();
+      final results = await Future.wait([
+        SupabaseService.fetchBooks(),
+        SupabaseService.fetchBookBorrowCounts(),
+      ]);
+      final supabaseBooks = results[0] as List<Map<String, dynamic>>;
+      final borrowCounts =
+          results[1] as ({Map<String, int> byId, Map<String, int> byTitle});
 
       if (mounted) {
         setState(() {
           if (supabaseBooks.isNotEmpty) {
-            _allBooks = List<Map<String, dynamic>>.from(supabaseBooks);
+            _allBooks = supabaseBooks.map((book) {
+              final idKey = (book['id'] ?? '').toString().trim();
+              final titleKey = (book['title'] ?? '').toString().trim().toLowerCase();
+              final recordCount = borrowCounts.byId[idKey] ??
+                  borrowCounts.byTitle[titleKey] ??
+                  0;
+              final circulation = _parseInt(book['circulation']);
+              final total = _parseInt(book['total_copies']);
+              final available = _parseInt(book['available_copies']);
+              final activeOut = (total - available).clamp(0, total);
+              final effectiveBorrowCount = [
+                recordCount,
+                circulation,
+                activeOut,
+              ].reduce((a, b) => a > b ? a : b);
+              return {
+                ...book,
+                'borrow_count': effectiveBorrowCount,
+              };
+            }).toList();
           } else {
             _allBooks = List<Map<String, dynamic>>.from(_defaultBooks);
           }
@@ -127,8 +152,31 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
     }
   }
 
+  int _parseInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value != null) return int.tryParse(value.toString().trim()) ?? 0;
+    return 0;
+  }
+
+  int _getBorrowCount(Map<String, dynamic> book) {
+    final direct = _parseInt(book['borrow_count']);
+    if (direct > 0) return direct;
+    final circulation = _parseInt(book['circulation']);
+    if (circulation > 0) return circulation;
+    final total = _parseInt(book['total_copies']);
+    final available = _parseInt(book['available_copies']);
+    return (total - available).clamp(0, total);
+  }
+
+  DateTime? _getCreatedAt(Map<String, dynamic> book) {
+    final raw = (book['created_at'] ?? book['createdAt'] ?? '').toString().trim();
+    if (raw.isEmpty) return null;
+    return DateTime.tryParse(raw);
+  }
+
   List<Map<String, dynamic>> get _filteredBooks {
-    return _allBooks.where((book) {
+    final filtered = _allBooks.where((book) {
       final title = (book['title'] ?? '').toString().toLowerCase();
       final author = (book['author'] ?? '').toString().toLowerCase();
       final isbn = (book['isbn'] ?? '').toString().toLowerCase();
@@ -152,12 +200,35 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
       }
 
       if (_selectedCategoryChip == 'All •') return true;
-      if (_selectedCategoryChip == 'Popular') return true;
-      if (_selectedCategoryChip == 'New') return true;
+      if (_selectedCategoryChip == 'Popular') {
+        return _getBorrowCount(book) > 0;
+      }
+      if (_selectedCategoryChip == 'New') {
+        final createdAt = _getCreatedAt(book);
+        if (createdAt == null) return true;
+        return DateTime.now().difference(createdAt).inDays <= 30;
+      }
       if (_selectedCategoryChip == 'Categories') return true;
 
       return category.contains(_selectedCategoryChip.toLowerCase());
     }).toList();
+
+    if (_selectedCategoryChip == 'Popular' && _selectedCategory == null) {
+      filtered.sort((a, b) => _getBorrowCount(b).compareTo(_getBorrowCount(a)));
+    } else if (_selectedCategoryChip == 'New' && _selectedCategory == null) {
+      filtered.sort((a, b) {
+        final aDate = _getCreatedAt(a);
+        final bDate = _getCreatedAt(b);
+        if (aDate != null && bDate != null) {
+          return bDate.compareTo(aDate);
+        }
+        if (bDate != null) return 1;
+        if (aDate != null) return -1;
+        return _parseInt(b['id']).compareTo(_parseInt(a['id']));
+      });
+    }
+
+    return filtered;
   }
 
   int _countTotalCopies(List<Map<String, dynamic>> books) {
@@ -239,7 +310,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                MaterialPageRoute(builder: (_) => const MemberNotificationScreen()),
               );
             },
           ),
@@ -493,7 +564,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
           } else if (index == 2) {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberHistoryScreen()));
           } else if (index == 3) {
-            Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberNotificationScreen()));
           } else if (index == 4) {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberProfileScreen()));
           }

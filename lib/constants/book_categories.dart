@@ -13,44 +13,64 @@ class BookCategoryInfo {
 }
 
 class BookCategories {
-  static const List<BookCategoryInfo> items = [
-    BookCategoryInfo(
+  static final List<BookCategoryInfo> items = [
+    const BookCategoryInfo(
       name: 'Literature',
       description: 'Novels, stories, poetry, and other literary books.',
       icon: Icons.auto_stories_outlined,
     ),
-    BookCategoryInfo(
+    const BookCategoryInfo(
       name: 'Academic',
       description:
           'All Engineering, CSE, School, College, University, and educational textbooks.',
       icon: Icons.school_outlined,
     ),
-    BookCategoryInfo(
+    const BookCategoryInfo(
       name: 'History',
       description: 'World History, Bangladesh History, and historical books.',
       icon: Icons.history_edu_outlined,
     ),
-    BookCategoryInfo(
+    const BookCategoryInfo(
       name: 'Science',
       description:
           'Physics, Chemistry, Biology, Mathematics, and other science-related books.',
       icon: Icons.science_outlined,
     ),
-    BookCategoryInfo(
+    const BookCategoryInfo(
       name: 'Business',
       description:
           'Management, Accounting, Finance, Marketing, and Business-related books.',
       icon: Icons.business_center_outlined,
     ),
-    BookCategoryInfo(
+    const BookCategoryInfo(
       name: 'Health',
       description: 'Medical, Healthcare, Nutrition, and Health-related books.',
       icon: Icons.health_and_safety_outlined,
     ),
   ];
 
-  static final List<String> names =
+  static List<String> get names =>
       items.map((category) => category.name).toList(growable: false);
+
+  /// Adds a custom category if one with the same name doesn't already exist.
+  static bool addCategory(String name, {String description = ''}) {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) return false;
+    final exists = items.any(
+      (c) => c.name.toLowerCase() == cleanName.toLowerCase(),
+    );
+    if (exists) return false;
+    items.add(
+      BookCategoryInfo(
+        name: cleanName,
+        description: description.trim().isNotEmpty
+            ? description.trim()
+            : 'Books in the $cleanName category.',
+        icon: Icons.category_outlined,
+      ),
+    );
+    return true;
+  }
 
   /// Returns the canonical category name if [rawCategory] matches one of the
   /// 6 standard categories exactly (case-insensitive, trimmed), or null.

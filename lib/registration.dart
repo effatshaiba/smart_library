@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'screens/login_screen.dart';
+import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
 
 class RegistrationScreen extends StatefulWidget {
@@ -132,6 +133,17 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
       // Save user document in `users` collection using UID as document ID
       await firestore.collection('users').doc(uid).set(profileData);
+
+      // Sync member profile into Supabase `members` table
+      if (!_isAdmin) {
+        await SupabaseService.syncMemberToSupabase(
+          uid: uid,
+          fullName: fullName,
+          email: email,
+          studentId: _studentIdController.text.trim(),
+          department: _departmentController.text.trim(),
+        );
+      }
 
       // If Admin, also create a library entry in `libraries` collection
       if (_isAdmin) {
