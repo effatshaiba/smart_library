@@ -394,7 +394,11 @@ class _AdminNotificationScreenState extends State<AdminNotificationScreen> {
         final req = _requests[index];
         final idKey = (req['id'] ?? '').toString();
         final isProcessing = _processingIds.contains(idKey);
-        final title = (req['book_title'] ?? 'Requested Book').toString().trim();
+        final rawTitle = (req['book_title'] ?? 'Requested Book').toString().trim();
+        final isRenewal = rawTitle.startsWith('[RENEW] ');
+        final title = isRenewal
+            ? rawTitle.replaceFirst('[RENEW] ', '').trim()
+            : rawTitle;
         final email = (req['email'] ?? '').toString().trim();
         final studentId = (req['student_id'] ?? '').toString().trim();
         final status = (req['status'] ?? 'pending').toString().toLowerCase().trim();
@@ -407,6 +411,9 @@ class _AdminNotificationScreenState extends State<AdminNotificationScreen> {
             : isPending
                 ? Colors.orange.shade700
                 : Colors.redAccent;
+        final String badgeText = isRenewal && isPending
+            ? 'RENEWAL'
+            : status.toUpperCase();
 
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
@@ -469,7 +476,7 @@ class _AdminNotificationScreenState extends State<AdminNotificationScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        status.toUpperCase(),
+                        badgeText,
                         style: TextStyle(
                           color: statusColor,
                           fontSize: 10,

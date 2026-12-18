@@ -147,28 +147,23 @@ class _MemberHistoryScreenState extends State<MemberHistoryScreen> {
 
   Future<void> _renewLoan(Map<String, dynamic> loan) async {
     final loanId = loan['id'];
-    final table = _borrowTable;
-    if (loanId == null || table == null) return;
+    if (loanId == null) return;
 
     final idKey = loanId.toString();
     setState(() => _renewingIds.add(idKey));
 
     try {
-      final currentDue =
-          _parseDate(loan, ['due_date', 'dueDate', 'return_date', 'returnDate']) ??
-              DateTime.now();
-      final newDue = await SupabaseService.renewMemberLoan(
-        table: table,
-        loanId: loanId,
-        currentDueDate: currentDue,
+      final user = FirebaseAuth.instance.currentUser;
+      await SupabaseService.submitRenewalRequest(
+        uid: user?.uid,
+        email: user?.email,
+        loan: loan,
       );
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Loan renewed! New last date: ${DateFormat('dd MMM yyyy').format(newDue)}',
-          ),
+        const SnackBar(
+          content: Text('Renewal request sent to admin!'),
           backgroundColor: Colors.green,
         ),
       );
@@ -177,7 +172,7 @@ class _MemberHistoryScreenState extends State<MemberHistoryScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not renew loan: $e'),
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           backgroundColor: Colors.redAccent,
         ),
       );

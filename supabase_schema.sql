@@ -219,3 +219,26 @@ GRANT ALL ON TABLE public.authors TO anon, authenticated, service_role;
 GRANT ALL ON TABLE public.publishers TO anon, authenticated, service_role;
 GRANT ALL ON TABLE public.categories TO anon, authenticated, service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+
+-- 10. Create 'fines' table for Admin Fines Management & Member Outstanding Fines
+CREATE TABLE IF NOT EXISTS public.fines (
+    id BIGSERIAL PRIMARY KEY,
+    member_id BIGINT,
+    firebase_uid TEXT,
+    email TEXT,
+    student_id TEXT,
+    member_name TEXT,
+    book_title TEXT,
+    reason TEXT DEFAULT 'Late return fine',
+    amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    status TEXT NOT NULL DEFAULT 'unpaid',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.fines ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public all on fines" ON public.fines;
+CREATE POLICY "Allow public all on fines" ON public.fines FOR ALL USING (true) WITH CHECK (true);
+
+GRANT ALL ON TABLE public.fines TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;

@@ -99,9 +99,15 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
   }
 
   Future<void> _loadBooks() async {
-    setState(() {
-      _isLoading = true;
-    });
+    final cached = SupabaseService.getCachedBooks();
+    if (cached != null && cached.isNotEmpty && _allBooks.isEmpty) {
+      _allBooks = List<Map<String, dynamic>>.from(cached);
+      _isLoading = false;
+    } else if (_allBooks.isEmpty) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
 
     try {
       final results = await Future.wait([

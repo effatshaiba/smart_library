@@ -87,23 +87,28 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
   }
 
   Future<void> _loadBooks() async {
-    setState(() {
-      _isLoading = true;
-    });
+    final cached = SupabaseService.getCachedBooks();
+    if (cached != null && cached.isNotEmpty && _allBooks.isEmpty) {
+      _allBooks = List<Map<String, dynamic>>.from(cached);
+      _isLoading = false;
+    } else if (_allBooks.isEmpty) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
 
     try {
       final fetch = widget.fetchBooks ?? SupabaseService.fetchBooks;
-      final supabaseBooks = await fetch();
-      final customCategories = await SupabaseService.fetchCategories();
-
-      List<Map<String, dynamic>> fetchedAuthors = [];
-      List<Map<String, dynamic>> fetchedPublishers = [];
-      try {
-        fetchedAuthors = await SupabaseService.fetchAuthors();
-      } catch (_) {}
-      try {
-        fetchedPublishers = await SupabaseService.fetchPublishers();
-      } catch (_) {}
+      final results = await Future.wait<dynamic>([
+        fetch(),
+        SupabaseService.fetchCategories(),
+        SupabaseService.fetchAuthors().catchError((_) => <Map<String, dynamic>>[]),
+        SupabaseService.fetchPublishers().catchError((_) => <Map<String, dynamic>>[]),
+      ]);
+      final supabaseBooks = results[0] as List<Map<String, dynamic>>;
+      final customCategories = results[1] as List<Map<String, dynamic>>;
+      final fetchedAuthors = results[2] as List<Map<String, dynamic>>;
+      final fetchedPublishers = results[3] as List<Map<String, dynamic>>;
 
       for (final cat in customCategories) {
         final name = (cat['name'] ?? '').toString().trim();

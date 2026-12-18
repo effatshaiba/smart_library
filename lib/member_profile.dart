@@ -54,6 +54,29 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   @override
   void initState() {
     super.initState();
+    final cached = SupabaseService.getCachedMemberProfile();
+    if (cached != null) {
+      final name = _readField(cached, ['full_name', 'fullName', 'name']);
+      _memberRowId = cached['id'];
+      if (name.isNotEmpty) {
+        _name = name;
+        _initials = UserSessionService.getInitials(_name, fallback: 'MB');
+      }
+      _email = _readField(cached, ['email']);
+      _studentId = _readField(cached, ['student_id', 'studentId']);
+      _department = _readField(cached, ['department', 'dept']);
+      _phone = _readField(cached, ['phone']);
+      _address = _readField(cached, ['address']);
+      final photo = _readField(cached, ['photo_base64', 'photoBase64']);
+      _photoBase64 = photo.isNotEmpty ? photo : null;
+      _booksRead = _readInt(cached, ['books_read', 'total_books_read', 'booksRead'], fallback: 0);
+      _borrowedNow = _readInt(cached, ['borrowed_now', 'borrowedNow'], fallback: 0);
+      _monthlyGoal = _readInt(cached, ['monthly_goal', 'monthlyGoal'], fallback: 5);
+      _emailController.text = _email;
+      _phoneController.text = _phone;
+      _addressController.text = _address;
+      _isLoadingProfile = false;
+    }
     _loadMemberProfile();
   }
 
@@ -102,7 +125,9 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   Future<void> _loadMemberProfile() async {
     if (mounted) {
       setState(() {
-        _isLoadingProfile = true;
+        if (_memberRowId == null) {
+          _isLoadingProfile = true;
+        }
         _profileLoadError = null;
       });
     }
@@ -1220,10 +1245,14 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
                             'Monthly Goal',

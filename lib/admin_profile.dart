@@ -8,8 +8,9 @@ import 'admin_dashboard.dart';
 import 'adminnotification.dart';
 import 'book_catalog_admin.dart';
 import 'circulation.dart';
-import 'placeholder_screen.dart';
+import 'screens/admin/admin_members_screen.dart';
 import 'screens/login_screen.dart';
+import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
 
@@ -42,10 +43,60 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   String? _photoBase64;
   String? _localImagePath;
 
+  int _totalMembers = 0;
+  int _totalBooks = 0;
+  int _totalRequests = 0;
+  int _activeLoansCount = 0;
+  bool _isSyncingGovernance = false;
+
   @override
   void initState() {
     super.initState();
+    final cachedStats = SupabaseService.getCachedAdminStats();
+    if (cachedStats != null) {
+      _totalMembers = cachedStats.totalMembers;
+      _totalBooks = cachedStats.totalBooks;
+      _totalRequests = cachedStats.totalRequests;
+    }
     _loadAdminProfile();
+    _loadGovernanceStats();
+  }
+
+  Future<void> _loadGovernanceStats() async {
+    if (mounted) {
+      setState(() => _isSyncingGovernance = true);
+    }
+    try {
+      final results = await Future.wait<dynamic>([
+        SupabaseService.fetchAdminDashboardStats(),
+        SupabaseService.fetchAllBorrowRecords().catchError((_) => <Map<String, dynamic>>[]),
+      ]);
+      final stats = results[0] as ({
+        int totalBooks,
+        int totalMembers,
+        int totalRequests,
+        double totalFines,
+      });
+      final borrows = results[1] as List<Map<String, dynamic>>;
+      final activeLoans = borrows.where((r) {
+        final s = (r['status'] ?? '').toString().toLowerCase().trim();
+        return s != 'returned' && s != 'completed' && s != 'archived';
+      }).length;
+
+      if (!mounted) return;
+      setState(() {
+        _totalMembers = stats.totalMembers;
+        _totalBooks = stats.totalBooks;
+        _totalRequests = stats.totalRequests;
+        _activeLoansCount = activeLoans;
+        _isSyncingGovernance = false;
+      });
+    } catch (e) {
+      debugPrint('AdminProfile governance stats error: $e');
+      if (mounted) {
+        setState(() => _isSyncingGovernance = false);
+      }
+    }
   }
 
   @override
@@ -496,18 +547,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         backgroundColor: isDark ? null : Colors.white,
         iconTheme: IconThemeData(color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.text_fields, color: Colors.grey),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) =>
-                      const PlaceholderScreen(title: 'Font Scale Settings'),
-                ),
-              );
-            },
-          ),
           const DarkModeToggleButton(),
         ],
       ),
@@ -831,7 +870,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: isDark ? Theme.of(context).cardColor : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Column(
@@ -840,100 +879,157 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.admin_panel_settings,
-                                  color: Colors.blue.shade700,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Circulation & Governance',
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.admin_panel_settings,
+                                    color: Colors.blue.shade700,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      'Circulation & Governance',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark
+                                            ? Colors.lightBlue.shade200
+                                            : Colors.blue.shade900,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: _isSyncingGovernance ? null : _loadGovernanceStats,
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                child: Text(
+                                  _isSyncingGovernance ? 'Syncing...' : 'Refresh',
                                   style: TextStyle(
+                                    color: Colors.blue.shade700,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.blue.shade900,
                                   ),
                                 ),
-                              ],
-                            ),
-                            Text(
-                              'Live Sync',
-                              style: TextStyle(
-                                color: Colors.blue.shade700,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 16),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'ACTIVE MEMBERS MANAGED',
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const AdminMembersScreen()),
+                            );
+                            _loadGovernanceStats();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.blue.shade900.withValues(alpha: 0.25)
+                                  : Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'ACTIVE MEMBERS MANAGED',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.grey.shade600,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '$_totalMembers Member${_totalMembers == 1 ? '' : 's'}',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark
+                                              ? Colors.lightBlue.shade200
+                                              : Colors.blue.shade900,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.green.shade100,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    '$_activeLoansCount Active Loans',
                                     style: TextStyle(
-                                      color: Colors.grey.shade700,
+                                      color: Colors.green.shade800,
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '3,412 Patrons',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.blue.shade900,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: Colors.green.shade100,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  '+14% mo',
-                                  style: TextStyle(
-                                    color: Colors.green.shade800,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(height: 12),
                         Row(
                           children: [
                             Expanded(
-                              child: _buildStatBox(
-                                'CATALOGED ITEMS',
-                                '42,850 Books',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => const BookCatalogScreen(),
+                                    ),
+                                  );
+                                  _loadGovernanceStats();
+                                },
+                                child: _buildStatBox(
+                                  'CATALOGED ITEMS',
+                                  '$_totalBooks Book${_totalBooks == 1 ? '' : 's'}',
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: _buildStatBox(
-                                'DAILY INQUIRIES',
-                                '18 Resolved',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => const AdminNotificationScreen(),
+                                    ),
+                                  );
+                                  _loadGovernanceStats();
+                                },
+                                child: _buildStatBox(
+                                  'PENDING REQUESTS',
+                                  '$_totalRequests Pending',
+                                ),
                               ),
                             ),
                           ],
@@ -942,15 +1038,19 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              '• Admin Gateway Uptime',
-                              style: TextStyle(
-                                color: Colors.grey.shade700,
-                                fontSize: 12,
+                            Expanded(
+                              child: Text(
+                                '• Supabase Database',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.grey.shade600,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             const Text(
-                              '99.4% Healthy',
+                              'Connected',
                               style: TextStyle(
                                 color: Colors.green,
                                 fontWeight: FontWeight.bold,
@@ -1144,18 +1244,23 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   }
 
   Widget _buildStatBox(String title, String value) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
+        color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade50,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(
+          color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: Colors.grey,
               fontSize: 9,
@@ -1165,10 +1270,11 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
           const SizedBox(height: 4),
           Text(
             value,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 13,
-              color: Colors.blue.shade900,
+              color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
             ),
           ),
         ],

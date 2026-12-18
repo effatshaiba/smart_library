@@ -3,7 +3,7 @@ import 'book_catalog_admin.dart';
 import 'circulation.dart';
 import 'admin_profile.dart';
 import 'adminnotification.dart';
-import 'placeholder_screen.dart';
+import 'screens/admin/admin_fines_screen.dart';
 import 'screens/admin/admin_members_screen.dart';
 import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
@@ -33,11 +33,23 @@ class _AdminDashboardState extends State<AdminDashboard> {
   @override
   void initState() {
     super.initState();
-    _applyProfile(
-      widget.initialProfile ?? UserSessionService.getCachedProfile(),
-      shouldSetState: false,
-    );
-    _loadAdminData();
+    final cachedProfile = widget.initialProfile ?? UserSessionService.getCachedProfile();
+    _applyProfile(cachedProfile, shouldSetState: false);
+
+    final cachedStats = SupabaseService.getCachedAdminStats();
+    if (cachedStats != null) {
+      _totalBooks = cachedStats.totalBooks;
+      _totalMembers = cachedStats.totalMembers;
+      _totalRequests = cachedStats.totalRequests;
+      _totalFines = cachedStats.totalFines;
+      _isLoadingStats = false;
+    }
+
+    if (cachedProfile == null) {
+      _loadAdminData(forceRefresh: true);
+    } else {
+      _loadAdminData(forceRefresh: false);
+    }
     _loadDashboardStats();
   }
 
@@ -62,8 +74,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
   }
 
-  Future<void> _loadAdminData() async {
-    final profile = await UserSessionService.getCurrentUserProfile();
+  Future<void> _loadAdminData({bool forceRefresh = true}) async {
+    final profile = await UserSessionService.getCurrentUserProfile(
+      forceRefresh: forceRefresh,
+    );
     if (mounted) {
       _applyProfile(profile);
     }
@@ -226,6 +240,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     'Fines',
                     _isLoadingStats ? '...' : '\$${_totalFines.toStringAsFixed(2)}',
                     Icons.money,
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const AdminFinesScreen()),
+                      );
+                      _loadDashboardStats();
+                    },
                   ),
                 ],
               ),
@@ -285,13 +306,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
-      onTap: onTap ??
-          () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => PlaceholderScreen(title: title)),
-            );
-          },
+      onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.all(12),
@@ -309,13 +324,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
-                    fontSize: 12,
+                Expanded(
+                  child: Text(
+                    title,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 4),
                 Icon(
                   icon,
                   size: 16,

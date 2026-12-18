@@ -25,6 +25,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
   String _initials = 'MB';
 
   bool _isLoading = true;
+  bool _isRequestingRenewal = false;
   String? _loadError;
   List<Map<String, dynamic>> _activeLoans = [];
   int _borrowedCount = 0;
@@ -35,10 +36,31 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _applyProfile(
-      widget.initialProfile ?? UserSessionService.getCachedProfile(),
-      shouldSetState: false,
-    );
+    final cachedDash = SupabaseService.getCachedMemberDashboard();
+    if (cachedDash != null) {
+      _applyProfile(
+        cachedDash.profile ?? widget.initialProfile ?? UserSessionService.getCachedProfile(),
+        shouldSetState: false,
+      );
+      _activeLoans = cachedDash.activeLoans;
+      final fallbackBorrowed = int.tryParse(
+            (cachedDash.profile?['borrowed_now'] ?? cachedDash.profile?['borrowedNow'] ?? '0')
+                .toString(),
+          ) ??
+          0;
+      _borrowedCount = cachedDash.activeLoans.isNotEmpty
+          ? cachedDash.activeLoans.length
+          : fallbackBorrowed;
+      _pendingRequests = cachedDash.pendingRequests;
+      _readyReservations = cachedDash.readyReservations;
+      _outstandingFines = cachedDash.outstandingFines;
+      _isLoading = false;
+    } else {
+      _applyProfile(
+        widget.initialProfile ?? UserSessionService.getCachedProfile(),
+        shouldSetState: false,
+      );
+    }
     _loadMemberData();
   }
 
@@ -128,6 +150,40 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
         _isLoading = false;
         _loadError = friendly;
       });
+    }
+  }
+
+  Future<void> _requestRenewal(Map<String, dynamic> loan) async {
+    if (_isRequestingRenewal) return;
+    setState(() => _isRequestingRenewal = true);
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      await SupabaseService.submitRenewalRequest(
+        uid: user?.uid,
+        email: user?.email,
+        loan: loan,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Renewal request sent to admin!'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      _loadMemberData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isRequestingRenewal = false);
+      }
     }
   }
 
@@ -325,27 +381,33 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              'My Current Loans',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'My Current Loans',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(color: Colors.blue.shade100, shape: BoxShape.circle),
-                              child: Text(
-                                '$_borrowedCount',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(color: Colors.blue.shade100, shape: BoxShape.circle),
+                                child: Text(
+                                  '$_borrowedCount',
+                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         GestureDetector(
                           onTap: () {
                             Navigator.push(
@@ -459,13 +521,15 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'UPCOMING DUE DATE',
                       style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
@@ -482,6 +546,8 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                 const SizedBox(height: 2),
                 Text(
                   title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
@@ -490,24 +556,26 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                 ),
                 Text(
                   dueDateStr,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           ElevatedButton(
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Loan renewal requested!'), backgroundColor: Colors.green),
-              );
-            },
+            onPressed: _isRequestingRenewal ? null : () => _requestRenewal(loan),
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.blue.shade700,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               elevation: 0,
             ),
-            child: const Text('Renew', style: TextStyle(fontSize: 12, color: Colors.white)),
+            child: Text(
+              _isRequestingRenewal ? 'Sending...' : 'Renew',
+              style: const TextStyle(fontSize: 12, color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -562,7 +630,10 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                       style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
                     ),
                     const SizedBox(height: 8),
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -575,10 +646,12 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                             style: const TextStyle(color: Colors.red, fontSize: 10, fontWeight: FontWeight.bold),
                           ),
                         ),
-                        if (callNumber.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Text('Call: $callNumber', style: TextStyle(color: Colors.grey.shade500, fontSize: 10)),
-                        ],
+                        if (callNumber.isNotEmpty)
+                          Text(
+                            'Call: $callNumber',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.grey.shade500, fontSize: 10),
+                          ),
                       ],
                     ),
                   ],
@@ -590,20 +663,26 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Status: Borrowed', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
+              Expanded(
+                child: Text(
+                  'Status: Borrowed',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                ),
+              ),
+              const SizedBox(width: 8),
               ElevatedButton(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Loan renewed successfully!'), backgroundColor: Colors.green),
-                  );
-                },
+                onPressed: _isRequestingRenewal ? null : () => _requestRenewal(loan),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.blue.shade100,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
-                child: Text('Renew', style: TextStyle(color: Colors.blue.shade800, fontSize: 12, fontWeight: FontWeight.bold)),
+                child: Text(
+                  _isRequestingRenewal ? 'Sending...' : 'Renew',
+                  style: TextStyle(color: Colors.blue.shade800, fontSize: 12, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
@@ -639,7 +718,14 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title, style: TextStyle(color: Colors.grey.shade700, fontSize: 11, fontWeight: FontWeight.bold)),
+                Expanded(
+                  child: Text(
+                    title,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.grey.shade700, fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const SizedBox(width: 4),
                 Icon(icon, size: 16, color: iconColor),
               ],
             ),
