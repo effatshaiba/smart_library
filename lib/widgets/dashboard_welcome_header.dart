@@ -25,6 +25,7 @@ class DashboardWelcomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final cleanName = name.trim();
     final displayName = cleanName.isNotEmpty ? cleanName : fallbackName;
     final cleanInitials = (initials ?? '').trim();
@@ -43,7 +44,7 @@ class DashboardWelcomeHeader extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: isDark ? Theme.of(context).cardColor : Colors.white,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
@@ -59,11 +60,13 @@ class DashboardWelcomeHeader extends StatelessWidget {
               children: [
                 CircleAvatar(
                   radius: 26,
-                  backgroundColor: Colors.blue.shade100,
+                  backgroundColor: isDark
+                      ? Colors.blue.shade900.withValues(alpha: 0.45)
+                      : Colors.blue.shade100,
                   child: Text(
                     displayInitials,
                     style: TextStyle(
-                      color: Colors.blue.shade900,
+                      color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                       fontWeight: FontWeight.bold,
                       fontSize: 17,
                     ),
@@ -79,7 +82,10 @@ class DashboardWelcomeHeader extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.cyan,
                         shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
+                        border: Border.all(
+                          color: isDark ? Theme.of(context).cardColor : Colors.white,
+                          width: 2,
+                        ),
                       ),
                     ),
                   ),
@@ -97,14 +103,16 @@ class DashboardWelcomeHeader extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
-                      color: Colors.blue.shade900,
+                      color: isDark ? Colors.lightBlue.shade100 : Colors.blue.shade900,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
+                      color: isDark
+                          ? Colors.blue.shade900.withValues(alpha: 0.35)
+                          : Colors.blue.shade50,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -112,7 +120,7 @@ class DashboardWelcomeHeader extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.blue.shade700,
+                        color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade700,
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),

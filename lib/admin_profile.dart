@@ -253,7 +253,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? Theme.of(context).cardColor : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -666,7 +666,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: isDark ? Theme.of(context).cardColor : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Column(
@@ -690,7 +690,9 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        color: Colors.blue.shade900,
+                                        color: isDark
+                                            ? Colors.lightBlue.shade200
+                                            : Colors.blue.shade900,
                                       ),
                                     ),
                                   ),

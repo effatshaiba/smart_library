@@ -52,6 +52,12 @@ class AppTheme {
         surface: const Color(0xFF1E293B),
       ),
       scaffoldBackgroundColor: const Color(0xFF0F172A),
+      cardColor: const Color(0xFF1E293B),
+      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+        backgroundColor: Color(0xFF1E293B),
+        selectedItemColor: Color(0xFF38BDF8),
+        unselectedItemColor: Color(0xFF94A3B8),
+      ),
       appBarTheme: const AppBarTheme(
         elevation: 0,
         centerTitle: false,

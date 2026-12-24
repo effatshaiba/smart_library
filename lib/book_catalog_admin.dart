@@ -464,7 +464,7 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(32),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: isDark ? Theme.of(context).cardColor : Colors.white,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Column(
@@ -476,7 +476,7 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: Colors.blue.shade900,
+                          color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -673,9 +673,10 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     required ValueChanged<String> onSelect,
     required Future<void> Function(StateSetter) onAddNew,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? Theme.of(context).cardColor : Colors.white,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -1008,10 +1009,11 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
         ? _formatDate(book['created_at'].toString())
         : 'Oct 14, 2024';
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isDark ? Theme.of(context).cardColor : Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -1253,9 +1255,10 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
   }
 
   void _showFilterBottomSheet() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? Theme.of(context).cardColor : Colors.white,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),

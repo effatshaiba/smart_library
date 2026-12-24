@@ -155,7 +155,7 @@ class _MemberReservationScreenState extends State<MemberReservationScreen> {
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
-                color: Colors.blue.shade900,
+                color: isDark ? Colors.lightBlue.shade100 : Colors.blue.shade900,
               ),
             ),
             const SizedBox(height: 6),
@@ -204,7 +204,7 @@ class _MemberReservationScreenState extends State<MemberReservationScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: isDark ? Theme.of(context).cardColor : Colors.white,
                 borderRadius: BorderRadius.circular(16),
                 boxShadow: [
                   BoxShadow(
@@ -241,7 +241,7 @@ class _MemberReservationScreenState extends State<MemberReservationScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: isDark ? Theme.of(context).cardColor : Colors.white,
                 borderRadius: BorderRadius.circular(16),
                 boxShadow: [
                   BoxShadow(
@@ -259,7 +259,7 @@ class _MemberReservationScreenState extends State<MemberReservationScreen> {
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
-                      color: Colors.blue.shade900,
+                      color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                     ),
                   ),
                   const SizedBox(height: 8),

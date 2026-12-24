@@ -481,9 +481,11 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: isDark ? Theme.of(context).cardColor : Colors.white,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.grey.shade200),
+                      border: Border.all(
+                        color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -518,7 +520,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(32),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: isDark ? Theme.of(context).cardColor : Colors.white,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Column(
@@ -530,7 +532,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: Colors.blue.shade900,
+                          color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -858,6 +860,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
 
     final coverImageUrl = book['cover_image_url'] as String?;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return GestureDetector(
       onTap: () {
         Navigator.push(
@@ -868,9 +871,11 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: isDark ? Theme.of(context).cardColor : Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.grey.shade200),
+          border: Border.all(
+            color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+          ),
           boxShadow: [
             BoxShadow(
               color: Colors.blue.shade900.withAlpha(8),
