@@ -1,17 +1,20 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class AppUpdateService {
   // Keep this in sync with `version:` in pubspec.yaml (without the +buildNumber)
-  static const String currentVersion = '1.0.3';
+  static const String currentVersion = '1.0.4';
 
   static const String _latestReleaseApi =
       'https://api.github.com/repos/effatshaiba/smart_library/releases/latest';
   static const String _fallbackDownloadUrl =
       'https://github.com/effatshaiba/smart_library/releases/latest/download/app-release.apk';
+
+  static const MethodChannel _channel = MethodChannel('smart_library/updater');
 
   static const String _prefSkippedVersion = 'app_update_skipped_version';
   static const String _prefLastPromptMs = 'app_update_last_prompt_ms';
@@ -20,7 +23,7 @@ class AppUpdateService {
   static bool _checkedThisSession = false;
 
   /// Checks GitHub Releases once per app session and shows an Update dialog
-  /// if a newer version tag (e.g. v1.0.3 > 1.0.2) is published, respecting
+  /// if a newer version tag (e.g. v1.0.5 > 1.0.4) is published, respecting
   /// skipped versions and a 24-hour snooze so users are never annoyed.
   static Future<void> checkForUpdate(BuildContext context) async {
     if (_checkedThisSession) return;
@@ -158,10 +161,9 @@ class AppUpdateService {
                 backgroundColor: Colors.blue.shade700,
                 foregroundColor: Colors.white,
               ),
-              onPressed: () async {
+              onPressed: () {
                 Navigator.pop(dialogContext);
-                final uri = Uri.parse(downloadUrl);
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
+                _downloadAndInstall(context, downloadUrl, latestVersion);
               },
               icon: const Icon(Icons.download, size: 18),
               label: const Text('Update Now'),
@@ -172,6 +174,28 @@ class AppUpdateService {
     } catch (e) {
       debugPrint('AppUpdateService check skipped: $e');
     }
+  }
+
+  static Future<void> _downloadAndInstall(
+    BuildContext context,
+    String downloadUrl,
+    String version,
+  ) async {
+    if (!Platform.isAndroid) {
+      await launchUrl(Uri.parse(downloadUrl), mode: LaunchMode.externalApplication);
+      return;
+    }
+
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _DownloadUpdateDialog(
+        downloadUrl: downloadUrl,
+        version: version,
+        channel: _channel,
+      ),
+    );
   }
 
   static bool _isNewerVersion(String latest, String current) {
@@ -195,5 +219,155 @@ class AppUpdateService {
       if (l < c) return false;
     }
     return false;
+  }
+}
+
+class _DownloadUpdateDialog extends StatefulWidget {
+  final String downloadUrl;
+  final String version;
+  final MethodChannel channel;
+
+  const _DownloadUpdateDialog({
+    required this.downloadUrl,
+    required this.version,
+    required this.channel,
+  });
+
+  @override
+  State<_DownloadUpdateDialog> createState() => _DownloadUpdateDialogState();
+}
+
+class _DownloadUpdateDialogState extends State<_DownloadUpdateDialog> {
+  double? _progress;
+  String _statusText = 'Connecting...';
+  bool _cancelled = false;
+  HttpClient? _client;
+
+  @override
+  void initState() {
+    super.initState();
+    _startDownload();
+  }
+
+  @override
+  void dispose() {
+    _cancelled = true;
+    _client?.close(force: true);
+    super.dispose();
+  }
+
+  Future<void> _startDownload() async {
+    try {
+      final cacheDir = await widget.channel.invokeMethod<String>('getCacheDir');
+      if (cacheDir == null || cacheDir.isEmpty) {
+        throw Exception('Cache directory unavailable');
+      }
+
+      final filePath = '$cacheDir/smart_library_update.apk';
+      final file = File(filePath);
+      if (await file.exists()) {
+        await file.delete();
+      }
+
+      final client = HttpClient();
+      _client = client;
+      final request = await client.getUrl(Uri.parse(widget.downloadUrl));
+      request.headers.set('User-Agent', 'SmartLibraryApp');
+      final response = await request.close();
+
+      if (response.statusCode != 200) {
+        throw Exception('Download failed (${response.statusCode})');
+      }
+
+      final totalBytes = response.contentLength;
+      int receivedBytes = 0;
+      final sink = file.openWrite();
+
+      await for (final chunk in response) {
+        if (_cancelled) {
+          await sink.close();
+          return;
+        }
+        sink.add(chunk);
+        receivedBytes += chunk.length;
+        if (mounted) {
+          setState(() {
+            if (totalBytes > 0) {
+              _progress = (receivedBytes / totalBytes).clamp(0.0, 1.0);
+              final mbDone = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+              final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
+              _statusText = 'Downloading v${widget.version}: $mbDone / $mbTotal MB';
+            } else {
+              final mbDone = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+              _statusText = 'Downloading v${widget.version}: $mbDone MB';
+            }
+          });
+        }
+      }
+
+      await sink.flush();
+      await sink.close();
+      client.close();
+
+      if (_cancelled || !mounted) return;
+      setState(() {
+        _progress = 1.0;
+        _statusText = 'Opening installer...';
+      });
+
+      await widget.channel.invokeMethod('installApk', {'path': filePath});
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (_cancelled || !mounted) return;
+      Navigator.pop(context);
+      // Fallback to browser download if direct install fails
+      await launchUrl(Uri.parse(widget.downloadUrl), mode: LaunchMode.externalApplication);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = _progress != null ? '${(_progress! * 100).round()}%' : '';
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text('Updating to v${widget.version}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LinearProgressIndicator(value: _progress),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  _statusText,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              if (pct.isNotEmpty)
+                Text(
+                  pct,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.blue.shade700,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            _cancelled = true;
+            Navigator.pop(context);
+          },
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
   }
 }
