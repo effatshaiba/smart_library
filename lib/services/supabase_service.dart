@@ -499,26 +499,51 @@ class SupabaseService {
       }
     }
 
+    final memberFines = allFines.where((row) => _rowBelongsToMember(
+          row,
+          memberId: memberId,
+          uid: cleanUid,
+          email: cleanEmail,
+          studentId: cleanStudentId,
+        )).toList();
+
     double outstandingFines = 0.0;
-    for (final row in allFines) {
-      if (!_rowBelongsToMember(
-        row,
-        memberId: memberId,
-        uid: cleanUid,
-        email: cleanEmail,
-        studentId: cleanStudentId,
-      )) {
-        continue;
-      }
+    final Set<String> settledTitles = {};
+    final Set<String> recordedUnpaidTitles = {};
+
+    for (final row in memberFines) {
       final status = (row['status'] ?? '').toString().toLowerCase().trim();
+      final titleKey = (row['book_title'] ?? '').toString().trim().toLowerCase();
       if (status == 'waived' || status == 'paid' || status == 'collected') {
+        if (titleKey.isNotEmpty) settledTitles.add(titleKey);
         continue;
       }
+      if (titleKey.isNotEmpty) recordedUnpaidTitles.add(titleKey);
       final rawAmount = row['amount'];
       if (rawAmount is num) {
         outstandingFines += rawAmount.toDouble();
       } else if (rawAmount != null) {
         outstandingFines += double.tryParse(rawAmount.toString()) ?? 0.0;
+      }
+    }
+
+    // Add automatic 5 Taka/day fine for overdue active loans not yet recorded/paid
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    for (final loan in activeLoans) {
+      final rawDue = (loan['due_date'] ?? loan['dueDate'] ?? loan['return_date'] ?? '')
+          .toString()
+          .trim();
+      final parsedDue = DateTime.tryParse(rawDue);
+      if (parsedDue == null) continue;
+      final dueDay = DateTime(parsedDue.year, parsedDue.month, parsedDue.day);
+      final overdueDays = today.difference(dueDay).inDays;
+      if (overdueDays > 0) {
+        final titleKey = (loan['book_title'] ?? loan['title'] ?? '').toString().trim().toLowerCase();
+        if (settledTitles.contains(titleKey) || recordedUnpaidTitles.contains(titleKey)) {
+          continue;
+        }
+        outstandingFines += overdueDays * 5.0;
       }
     }
 
@@ -1524,6 +1549,192 @@ class SupabaseService {
   static Future<void> deleteFine(dynamic id) async {
     await client.from('fines').delete().eq('id', id);
     _cachedAdminStats = null;
+  }
+
+  /// Fetches all fines for a member, including live overdue fines (৳5/day)
+  /// computed from `borrow_records` alongside stored `fines` rows.
+  static Future<List<Map<String, dynamic>>> fetchMemberFines({
+    String? uid,
+    String? email,
+  }) async {
+    final results = await Future.wait<dynamic>([
+      fetchMemberProfile(uid: uid, email: email),
+      () async {
+        try {
+          final rows = await client
+              .from('fines')
+              .select()
+              .order('created_at', ascending: false);
+          _finesTableAvailable = true;
+          return List<Map<String, dynamic>>.from(rows);
+        } catch (_) {
+          return <Map<String, dynamic>>[];
+        }
+      }(),
+      () async {
+        try {
+          final rows = await client.from('borrow_records').select();
+          return List<Map<String, dynamic>>.from(rows);
+        } catch (_) {
+          return <Map<String, dynamic>>[];
+        }
+      }(),
+    ]);
+
+    final profile = results[0] as Map<String, dynamic>?;
+    final allFines = results[1] as List<Map<String, dynamic>>;
+    final allLoans = results[2] as List<Map<String, dynamic>>;
+
+    final memberId = profile?['id']?.toString().trim() ?? '';
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = ((profile?['email'] ?? email) ?? '').toString().trim().toLowerCase();
+    final cleanStudentId =
+        ((profile?['student_id'] ?? profile?['studentId']) ?? '').toString().trim().toLowerCase();
+
+    final List<Map<String, dynamic>> result = [];
+    final Set<String> recordedTitles = {};
+
+    for (final row in allFines) {
+      if (!_rowBelongsToMember(
+        row,
+        memberId: memberId,
+        uid: cleanUid,
+        email: cleanEmail,
+        studentId: cleanStudentId,
+      )) {
+        continue;
+      }
+      final titleKey = (row['book_title'] ?? '').toString().trim().toLowerCase();
+      if (titleKey.isNotEmpty) recordedTitles.add(titleKey);
+      result.add({...row, 'isVirtual': false});
+    }
+
+    // Add live ৳5/day overdue fines for active loans past their due date
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    for (final loan in allLoans) {
+      if (!_rowBelongsToMember(
+        loan,
+        memberId: memberId,
+        uid: cleanUid,
+        email: cleanEmail,
+        studentId: cleanStudentId,
+      )) {
+        continue;
+      }
+      final status = (loan['status'] ?? '').toString().toLowerCase().trim();
+      if (status == 'returned' || status == 'completed' || status == 'archived') {
+        continue;
+      }
+      final rawDue = (loan['due_date'] ?? loan['dueDate'] ?? loan['return_date'] ?? '')
+          .toString()
+          .trim();
+      final parsedDue = DateTime.tryParse(rawDue);
+      if (parsedDue == null) continue;
+      final dueDay = DateTime(parsedDue.year, parsedDue.month, parsedDue.day);
+      final overdueDays = today.difference(dueDay).inDays;
+      if (overdueDays > 0) {
+        final title = (loan['book_title'] ?? loan['title'] ?? 'Borrowed Book').toString().trim();
+        if (recordedTitles.contains(title.toLowerCase())) continue;
+        result.insert(0, {
+          'id': 'overdue_${loan['id']}',
+          'isVirtual': true,
+          'book_title': title,
+          'overdue_days': overdueDays,
+          'due_date': '${parsedDue.year}-${parsedDue.month.toString().padLeft(2, '0')}-${parsedDue.day.toString().padLeft(2, '0')}',
+          'amount': overdueDays * 5.0,
+          'reason': 'Overdue by $overdueDays day${overdueDays == 1 ? '' : 's'} (৳5/day)',
+          'status': 'unpaid',
+        });
+      }
+    }
+
+    return result;
+  }
+
+  /// Pays or submits a fine payment via either:
+  /// - `method == 'library'` (Pay at Library Desk -> `pending_library`)
+  /// - `method == 'mobile_banking'` (bKash / Nagad / Rocket / Upay -> `paid`)
+  static Future<void> payMemberFine({
+    String? uid,
+    String? email,
+    required Map<String, dynamic> fine,
+    required String method, // 'library' | 'mobile_banking'
+    String provider = '',
+    String accountNumber = '',
+    String transactionId = '',
+  }) async {
+    final profile = await fetchMemberProfile(uid: uid, email: email);
+    final memberId = profile?['id'];
+    final int? parsedMemberId = memberId is int
+        ? memberId
+        : (memberId != null ? int.tryParse(memberId.toString()) : null);
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = ((profile?['email'] ?? email) ?? '').toString().trim();
+    final cleanStudentId =
+        ((profile?['student_id'] ?? profile?['studentId']) ?? '').toString().trim();
+    final memberName =
+        (profile?['full_name'] ?? profile?['fullName'] ?? profile?['name'] ?? 'Member')
+            .toString()
+            .trim();
+
+    final bookTitle = (fine['book_title'] ?? 'Library Fine').toString().trim();
+    final baseReason = (fine['reason'] ?? 'Overdue fine').toString().trim();
+    final rawAmt = fine['amount'];
+    final amount = rawAmt is num
+        ? rawAmt.toDouble()
+        : (double.tryParse((rawAmt ?? '0').toString()) ?? 0.0);
+
+    final isMobile = method == 'mobile_banking';
+    final nextStatus = isMobile ? 'paid' : 'pending_library';
+    final paymentNote = isMobile
+        ? '$baseReason • Paid via $provider ($accountNumber, TrxID: $transactionId)'
+        : '$baseReason • Pay at Library Desk';
+
+    if (fine['isVirtual'] == true || fine['id'] == null || fine['id'].toString().startsWith('overdue_')) {
+      await client.from('fines').insert({
+        if (parsedMemberId != null) 'member_id': parsedMemberId,
+        if (cleanUid.isNotEmpty) 'firebase_uid': cleanUid,
+        if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+        if (cleanStudentId.isNotEmpty) 'student_id': cleanStudentId,
+        'member_name': memberName,
+        'book_title': bookTitle,
+        'reason': paymentNote,
+        'amount': amount,
+        'status': nextStatus,
+      });
+    } else {
+      await client.from('fines').update({
+        'status': nextStatus,
+        'reason': paymentNote,
+      }).eq('id', fine['id']);
+    }
+
+    _finesTableAvailable = true;
+    _cachedMemberDashboard = null;
+    _cachedAdminStats = null;
+
+    // Notify Admin about the fine payment
+    try {
+      await client.from('notifications').insert({
+        if (parsedMemberId != null) 'member_id': parsedMemberId,
+        if (cleanUid.isNotEmpty) 'firebase_uid': cleanUid,
+        if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+        if (cleanStudentId.isNotEmpty) 'student_id': cleanStudentId,
+        'target': 'admin',
+        'type': 'fine_payment',
+        'title': isMobile
+            ? 'Fine Paid via $provider (৳${amount.toStringAsFixed(0)})'
+            : 'Library Fine Payment Request (৳${amount.toStringAsFixed(0)})',
+        'message': isMobile
+            ? '$memberName paid ৳${amount.toStringAsFixed(2)} for "$bookTitle" via $provider (TrxID: $transactionId).'
+            : '$memberName will pay ৳${amount.toStringAsFixed(2)} for "$bookTitle" at the library desk.',
+        'book_title': bookTitle,
+        'is_read': false,
+      });
+    } catch (e) {
+      debugPrint('Supabase admin fine notification skipped: $e');
+    }
   }
 
   // ----------------------------------------------------

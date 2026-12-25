@@ -6,6 +6,7 @@ import 'registration_screen.dart';
 import '../admin_dashboard.dart';
 import '../member_dashboard.dart';
 import '../placeholder_screen.dart';
+import '../services/app_update_service.dart';
 import '../services/supabase_service.dart';
 import '../services/user_session_service.dart';
 import '../widgets/dark_mode_toggle_button.dart';
@@ -25,6 +26,14 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _rememberPassword = true;
   bool _isLoading = false;
   String _selectedRole = 'admin'; // 'admin' or 'member'
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService.checkForUpdate(context);
+    });
+  }
 
   @override
   void dispose() {

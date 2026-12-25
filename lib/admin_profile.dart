@@ -247,6 +247,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   }
 
   void _showPhotoOptions() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final bool hasPhoto =
         (_photoBase64 != null && _photoBase64!.isNotEmpty) ||
             (_localImagePath != null && _localImagePath!.isNotEmpty);

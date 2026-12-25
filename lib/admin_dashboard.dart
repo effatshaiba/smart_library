@@ -5,6 +5,7 @@ import 'admin_profile.dart';
 import 'adminnotification.dart';
 import 'screens/admin/admin_fines_screen.dart';
 import 'screens/admin/admin_members_screen.dart';
+import 'services/app_update_service.dart';
 import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
@@ -51,6 +52,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
       _loadAdminData(forceRefresh: false);
     }
     _loadDashboardStats();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService.checkForUpdate(context);
+    });
   }
 
   void _applyProfile(

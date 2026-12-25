@@ -2,9 +2,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'member_book_catalog.dart';
 import 'member_borrowing_history.dart';
+import 'member_fines_screen.dart';
 import 'member_profile.dart';
 import 'membernotification.dart';
 import 'book_reservation_member.dart';
+import 'services/app_update_service.dart';
 import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
@@ -62,6 +64,9 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
       );
     }
     _loadMemberData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService.checkForUpdate(context);
+    });
   }
 
   void _applyProfile(
@@ -362,15 +367,19 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                         ),
                         _buildStatCard(
                           'Outstanding Fines',
-                          '\$${_outstandingFines.toStringAsFixed(2)}',
+                          '৳${_outstandingFines.toStringAsFixed(2)}',
                           _outstandingFines <= 0 ? 'Account Clear' : 'Payment Due',
                           Icons.account_balance_wallet_outlined,
                           _outstandingFines <= 0 ? Colors.green : Colors.redAccent,
                           _outstandingFines > 0,
                           isClear: _outstandingFines <= 0,
                           isDark: isDark,
-                          onTap: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberProfileScreen()));
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const MemberFinesScreen()),
+                            );
+                            _loadMemberData();
                           },
                         ),
                       ],
