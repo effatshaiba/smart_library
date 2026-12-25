@@ -1044,6 +1044,41 @@ class SupabaseService {
     }
   }
 
+  /// Fetches all borrow/reservation/renewal requests for a specific member from Supabase `requests`.
+  static Future<List<Map<String, dynamic>>> fetchMemberRequests({
+    String? uid,
+    String? email,
+  }) async {
+    final results = await Future.wait<dynamic>([
+      fetchMemberProfile(uid: uid, email: email),
+      client.from('requests').select().order('created_at', ascending: false),
+    ]);
+
+    final profile = results[0] as Map<String, dynamic>?;
+    final rows = List<Map<String, dynamic>>.from(results[1] as List);
+
+    final memberId = profile?['id']?.toString().trim() ?? '';
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = ((profile?['email'] ?? email) ?? '').toString().trim().toLowerCase();
+    final cleanStudentId =
+        ((profile?['student_id'] ?? profile?['studentId']) ?? '').toString().trim().toLowerCase();
+
+    return rows.where((r) => _rowBelongsToMember(
+          r,
+          memberId: memberId,
+          uid: cleanUid,
+          email: cleanEmail,
+          studentId: cleanStudentId,
+        )).toList();
+  }
+
+  /// Cancels a pending request by deleting it from Supabase `requests`.
+  static Future<void> cancelMemberRequest(dynamic requestId) async {
+    await client.from('requests').delete().eq('id', requestId);
+    _cachedMemberDashboard = null;
+    _cachedAdminStats = null;
+  }
+
   // ----------------------------------------------------
   // Admin Notifications & Request Approvals
   // ----------------------------------------------------

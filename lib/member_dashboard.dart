@@ -4,8 +4,8 @@ import 'member_book_catalog.dart';
 import 'member_borrowing_history.dart';
 import 'member_fines_screen.dart';
 import 'member_profile.dart';
+import 'member_requests_screen.dart';
 import 'membernotification.dart';
-import 'book_reservation_member.dart';
 import 'services/app_update_service.dart';
 import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
@@ -349,8 +349,14 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                           Colors.blue.shade700,
                           false,
                           isDark: isDark,
-                          onTap: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberReservationScreen()));
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const MemberRequestsScreen(initialFilter: 'Pending'),
+                              ),
+                            );
+                            _loadMemberData();
                           },
                         ),
                         _buildStatCard(
@@ -361,8 +367,14 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                           Colors.blue.shade700,
                           false,
                           isDark: isDark,
-                          onTap: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberReservationScreen()));
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const MemberRequestsScreen(initialFilter: 'Ready'),
+                              ),
+                            );
+                            _loadMemberData();
                           },
                         ),
                         _buildStatCard(
