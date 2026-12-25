@@ -7,7 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 class AppUpdateService {
   // Keep this in sync with `version:` in pubspec.yaml (without the +buildNumber)
-  static const String currentVersion = '1.0.4';
+  static const String currentVersion = '1.0.5';
 
   static const String _latestReleaseApi =
       'https://api.github.com/repos/effatshaiba/smart_library/releases/latest';

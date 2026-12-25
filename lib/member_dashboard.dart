@@ -584,20 +584,6 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          ElevatedButton(
-            onPressed: _isRequestingRenewal ? null : () => _requestRenewal(loan),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue.shade700,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              elevation: 0,
-            ),
-            child: Text(
-              _isRequestingRenewal ? 'Sending...' : 'Renew',
-              style: const TextStyle(fontSize: 12, color: Colors.white),
-            ),
-          ),
         ],
       ),
     );
@@ -692,17 +678,12 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: _isRequestingRenewal ? null : () => _requestRenewal(loan),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue.shade100,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: Text(
-                  _isRequestingRenewal ? 'Sending...' : 'Renew',
-                  style: TextStyle(color: Colors.blue.shade800, fontSize: 12, fontWeight: FontWeight.bold),
+              Text(
+                'Visit library to renew',
+                style: TextStyle(
+                  color: Colors.blue.shade700,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],

@@ -277,6 +277,45 @@ class _CirculationScreenState extends State<CirculationScreen> {
     }
   }
 
+  Future<void> _renewLoanByAdmin(Map<String, dynamic> loan) async {
+    final loanId = loan['id'];
+    if (loanId == null) return;
+    final idKey = loanId.toString();
+    setState(() => _processingIds.add(idKey));
+
+    try {
+      final rawDue = _readField(loan, ['due_date', 'dueDate']);
+      final currentDue = DateTime.tryParse(rawDue) ?? DateTime.now();
+      final newDue = await SupabaseService.renewMemberLoan(
+        table: 'borrow_records',
+        loanId: loanId,
+        currentDueDate: currentDue,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Renewed! New due date: ${DateFormat('dd MMM yyyy').format(newDue)}',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+      await _loadCirculationData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to renew: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _processingIds.remove(idKey));
+      }
+    }
+  }
+
   Future<void> _issueFromRequest(Map<String, dynamic> req) async {
     final reqEmail = _readField(req, ['email']).toLowerCase();
     final reqMemberId = _readField(req, ['member_id']);
@@ -339,6 +378,45 @@ class _CirculationScreenState extends State<CirculationScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Failed to issue book: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _processingIds.remove(idKey));
+      }
+    }
+  }
+
+  Future<void> _renewLoanByAdmin(Map<String, dynamic> loan) async {
+    final loanId = loan['id'];
+    if (loanId == null) return;
+    final idKey = loanId.toString();
+    setState(() => _processingIds.add(idKey));
+
+    try {
+      final rawDue = _readField(loan, ['due_date', 'dueDate']);
+      final currentDue = DateTime.tryParse(rawDue) ?? DateTime.now();
+      final newDue = await SupabaseService.renewMemberLoan(
+        table: 'borrow_records',
+        loanId: loanId,
+        currentDueDate: currentDue,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Renewed! New due date: ${DateFormat('dd MMM yyyy').format(newDue)}',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+      await _loadCirculationData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to renew: $e'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -1021,21 +1099,38 @@ class _CirculationScreenState extends State<CirculationScreen> {
                         ],
                       ),
                     ),
-                    ElevatedButton(
-                      onPressed: isProcessing ? null : () => _markReturned(loan),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green.shade600,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      child: isProcessing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Text('Return', style: TextStyle(fontWeight: FontWeight.bold)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        OutlinedButton(
+                          onPressed: isProcessing ? null : () => _renewLoanByAdmin(loan),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.blue.shade700,
+                            side: BorderSide(color: Colors.blue.shade300),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          child: const Text('Renew', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        ),
+                        const SizedBox(width: 6),
+                        ElevatedButton(
+                          onPressed: isProcessing ? null : () => _markReturned(loan),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.green.shade600,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          child: isProcessing
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Text('Return', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        ),
+                      ],
                     ),
                   ],
                 ),

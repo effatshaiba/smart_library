@@ -654,33 +654,14 @@ class _MemberHistoryScreenState extends State<MemberHistoryScreen> {
                                 ),
                               ),
                               dateText: 'Last Date: $lastDateStr',
-                              actionWidget: ElevatedButton(
-                                onPressed: isRenewing ? null : () => _renewLoan(loan),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.blue.shade50,
-                                  elevation: 0,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
+                              actionWidget: Text(
+                                'Visit library\nto renew',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  color: Colors.grey.shade500,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                child: isRenewing
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(strokeWidth: 2),
-                                      )
-                                    : Text(
-                                        'Renew',
-                                        style: TextStyle(
-                                          color: Colors.blue.shade800,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 12,
-                                        ),
-                                      ),
                               ),
                             ),
                           );
