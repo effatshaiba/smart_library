@@ -41,6 +41,7 @@ dependencies:
   supabase_flutter: ^2.8.3
   flutter_dotenv: ^5.2.1
   url_launcher: ^6.3.3
+  shared_preferences: ^2.3.0
 
 dev_dependencies:
   flutter_test:

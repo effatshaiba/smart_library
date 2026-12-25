@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class AppUpdateService {
@@ -12,10 +13,15 @@ class AppUpdateService {
   static const String _fallbackDownloadUrl =
       'https://github.com/effatshaiba/smart_library/releases/latest/download/app-release.apk';
 
+  static const String _prefSkippedVersion = 'app_update_skipped_version';
+  static const String _prefLastPromptMs = 'app_update_last_prompt_ms';
+  static const String _prefLastPromptVersion = 'app_update_last_prompt_version';
+
   static bool _checkedThisSession = false;
 
   /// Checks GitHub Releases once per app session and shows an Update dialog
-  /// if a newer version tag (e.g. v1.0.1 > 1.0.0) is published.
+  /// if a newer version tag (e.g. v1.0.3 > 1.0.2) is published, respecting
+  /// skipped versions and a 24-hour snooze so users are never annoyed.
   static Future<void> checkForUpdate(BuildContext context) async {
     if (_checkedThisSession) return;
     _checkedThisSession = true;
@@ -45,6 +51,20 @@ class AppUpdateService {
         return;
       }
 
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString(_prefSkippedVersion) == latestVersion) {
+        return;
+      }
+
+      final lastPromptVer = prefs.getString(_prefLastPromptVersion);
+      final lastPromptMs = prefs.getInt(_prefLastPromptMs) ?? 0;
+      if (lastPromptVer == latestVersion) {
+        final elapsed = DateTime.now().millisecondsSinceEpoch - lastPromptMs;
+        if (elapsed < const Duration(hours: 24).inMilliseconds) {
+          return;
+        }
+      }
+
       String downloadUrl = _fallbackDownloadUrl;
       final assets = data['assets'];
       if (assets is List) {
@@ -62,6 +82,9 @@ class AppUpdateService {
 
       final releaseNotes = (data['body'] ?? '').toString().trim();
       if (!context.mounted) return;
+
+      await prefs.setString(_prefLastPromptVersion, latestVersion);
+      await prefs.setInt(_prefLastPromptMs, DateTime.now().millisecondsSinceEpoch);
 
       await showDialog<void>(
         context: context,
@@ -116,6 +139,16 @@ class AppUpdateService {
             ],
           ),
           actions: [
+            TextButton(
+              onPressed: () async {
+                await prefs.setString(_prefSkippedVersion, latestVersion);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              },
+              child: Text(
+                'Skip',
+                style: TextStyle(color: Colors.grey.shade600),
+              ),
+            ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Later'),
