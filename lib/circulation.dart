@@ -388,45 +388,6 @@ class _CirculationScreenState extends State<CirculationScreen> {
     }
   }
 
-  Future<void> _renewLoanByAdmin(Map<String, dynamic> loan) async {
-    final loanId = loan['id'];
-    if (loanId == null) return;
-    final idKey = loanId.toString();
-    setState(() => _processingIds.add(idKey));
-
-    try {
-      final rawDue = _readField(loan, ['due_date', 'dueDate']);
-      final currentDue = DateTime.tryParse(rawDue) ?? DateTime.now();
-      final newDue = await SupabaseService.renewMemberLoan(
-        table: 'borrow_records',
-        loanId: loanId,
-        currentDueDate: currentDue,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Renewed! New due date: ${DateFormat('dd MMM yyyy').format(newDue)}',
-          ),
-          backgroundColor: Colors.green,
-        ),
-      );
-      await _loadCirculationData();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to renew: $e'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _processingIds.remove(idKey));
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
