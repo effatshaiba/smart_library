@@ -173,6 +173,7 @@ class SupabaseService {
     required String email,
     String studentId = '',
     String department = '',
+    String institution = '',
     String phone = '',
     String photoBase64 = '',
   }) async {
@@ -184,6 +185,7 @@ class SupabaseService {
         if (email.trim().isNotEmpty) 'email': email.trim(),
         if (studentId.trim().isNotEmpty) 'student_id': studentId.trim(),
         if (department.trim().isNotEmpty) 'department': department.trim(),
+        if (institution.trim().isNotEmpty) 'institution': institution.trim(),
         if (phone.trim().isNotEmpty) 'phone': phone.trim(),
         if (photoBase64.trim().isNotEmpty) 'photo_base64': photoBase64.trim(),
       };
@@ -202,17 +204,35 @@ class SupabaseService {
         if ((existing['department'] ?? '').toString().trim().isEmpty && department.trim().isNotEmpty) {
           patch['department'] = department.trim();
         }
+        if ((existing['institution'] ?? '').toString().trim().isEmpty && institution.trim().isNotEmpty) {
+          patch['institution'] = institution.trim();
+        }
         if ((existing['photo_base64'] ?? '').toString().trim().isEmpty && photoBase64.trim().isNotEmpty) {
           patch['photo_base64'] = photoBase64.trim();
         }
         if (patch.isNotEmpty) {
-          await client.from('members').update(patch).eq('id', existing['id']);
+          try {
+            await client.from('members').update(patch).eq('id', existing['id']);
+          } catch (_) {
+            patch.remove('institution');
+            if (patch.isNotEmpty) {
+              await client.from('members').update(patch).eq('id', existing['id']);
+            }
+          }
         }
       } else {
-        await client.from('members').insert({
-          ...updates,
-          'is_active': true,
-        });
+        try {
+          await client.from('members').insert({
+            ...updates,
+            'is_active': true,
+          });
+        } catch (_) {
+          final fallback = Map<String, dynamic>.from(updates)..remove('institution');
+          await client.from('members').insert({
+            ...fallback,
+            'is_active': true,
+          });
+        }
       }
     } catch (e) {
       debugPrint('Supabase syncMemberToSupabase error: $e');

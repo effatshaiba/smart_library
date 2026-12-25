@@ -141,6 +141,7 @@ class _LoginScreenState extends State<LoginScreen> {
           email: (userData['email'] ?? email).toString().trim(),
           studentId: (userData['studentId'] ?? '').toString().trim(),
           department: (userData['department'] ?? '').toString().trim(),
+          institution: (userData['institution'] ?? '').toString().trim(),
           phone: (userData['phone'] ?? '').toString().trim(),
           photoBase64: (userData['photoBase64'] ?? '').toString().trim(),
         );

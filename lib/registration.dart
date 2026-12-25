@@ -34,6 +34,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   // Member/Student-specific controllers
   final _studentIdController = TextEditingController();
   final _departmentController = TextEditingController();
+  final _institutionController = TextEditingController();
 
   late String _selectedRole;
   bool _obscurePassword = true;
@@ -74,6 +75,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _staffIdController.dispose();
     _studentIdController.dispose();
     _departmentController.dispose();
+    _institutionController.dispose();
     super.dispose();
   }
 
@@ -128,6 +130,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         } else ...{
           'studentId': _studentIdController.text.trim(),
           'department': _departmentController.text.trim(),
+          'institution': _institutionController.text.trim(),
         },
       };
 
@@ -142,6 +145,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           email: email,
           studentId: _studentIdController.text.trim(),
           department: _departmentController.text.trim(),
+          institution: _institutionController.text.trim(),
         );
       }
 
@@ -616,6 +620,24 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
               return 'Please enter your Student / Member ID';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 16),
+
+        _buildLabel('School / College / University Name'),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _institutionController,
+          textCapitalization: TextCapitalization.words,
+          decoration: _inputDecoration(
+            hint: 'e.g. Dhaka University / Notre Dame College',
+            icon: Icons.account_balance_outlined,
+          ),
+          validator: (value) {
+            if (value == null || value.trim().isEmpty) {
+              return 'Please enter your school, college, or university name';
             }
             return null;
           },

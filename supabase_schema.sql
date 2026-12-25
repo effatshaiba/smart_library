@@ -88,6 +88,7 @@ ALTER TABLE public.members ADD COLUMN IF NOT EXISTS full_name TEXT;
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS student_id TEXT;
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS department TEXT;
+ALTER TABLE public.members ADD COLUMN IF NOT EXISTS institution TEXT;
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS address TEXT;
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS photo_base64 TEXT;
