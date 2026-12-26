@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../services/app_update_service.dart';
 import '../services/user_session_service.dart';
 import '../widgets/dark_mode_toggle_button.dart';
 import 'login_screen.dart';
@@ -110,6 +111,46 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 );
               },
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            elevation: 0,
+            color: isDark ? Theme.of(context).cardColor : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: isDark ? Colors.grey.shade800 : Colors.blue.shade100,
+              ),
+            ),
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 6,
+              ),
+              leading: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.blue.shade900.withValues(alpha: 0.35)
+                      : Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.system_update_rounded,
+                  color: isDark ? Colors.lightBlue.shade300 : Colors.blue.shade700,
+                ),
+              ),
+              title: const Text(
+                'Check for Updates',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+              ),
+              subtitle: const Text(
+                'Current version: v${AppUpdateService.currentVersion}',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+              onTap: () => AppUpdateService.checkForUpdate(context, force: true),
             ),
           ),
           const SizedBox(height: 14),

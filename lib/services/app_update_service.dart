@@ -7,7 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 class AppUpdateService {
   // Keep this in sync with `version:` in pubspec.yaml (without the +buildNumber)
-  static const String currentVersion = '1.0.8';
+  static const String currentVersion = '1.0.9';
 
   static const String _latestReleaseWeb =
       'https://github.com/effatshaiba/smart_library/releases/latest';
@@ -23,13 +23,17 @@ class AppUpdateService {
   static const String _prefLastPromptVersion = 'app_update_last_prompt_version';
 
   static bool _checkedThisSession = false;
+  static bool _isChecking = false;
 
   /// Checks GitHub Releases once per app session and shows an Update dialog
-  /// if a newer version tag (e.g. v1.0.5 > 1.0.4) is published, respecting
-  /// skipped versions and a 24-hour snooze so users are never annoyed.
-  static Future<void> checkForUpdate(BuildContext context) async {
-    if (_checkedThisSession) return;
-    _checkedThisSession = true;
+  /// if a newer version tag (e.g. v1.0.8 > 1.0.7) is published.
+  static Future<void> checkForUpdate(
+    BuildContext context, {
+    bool force = false,
+  }) async {
+    if (_isChecking) return;
+    if (!force && _checkedThisSession) return;
+    _isChecking = true;
 
     try {
       String latestVersion = '';
@@ -54,27 +58,36 @@ class AppUpdateService {
       }
 
       if (latestVersion.isEmpty || !_isNewerVersion(latestVersion, currentVersion)) {
+        _checkedThisSession = true;
+        if (force && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('You are already on the latest version (v$currentVersion).'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        }
         return;
       }
 
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getString(_prefSkippedVersion) == latestVersion) {
+      if (!force && prefs.getString(_prefSkippedVersion) == latestVersion) {
+        _checkedThisSession = true;
         return;
       }
 
       final lastPromptVer = prefs.getString(_prefLastPromptVersion);
       final lastPromptMs = prefs.getInt(_prefLastPromptMs) ?? 0;
-      if (lastPromptVer == latestVersion) {
+      if (!force && lastPromptVer == latestVersion) {
         final elapsed = DateTime.now().millisecondsSinceEpoch - lastPromptMs;
         if (elapsed < const Duration(hours: 24).inMilliseconds) {
+          _checkedThisSession = true;
           return;
         }
       }
 
       if (!context.mounted) return;
-
-      await prefs.setString(_prefLastPromptVersion, latestVersion);
-      await prefs.setInt(_prefLastPromptMs, DateTime.now().millisecondsSinceEpoch);
+      _checkedThisSession = true;
 
       await showDialog<void>(
         context: context,
@@ -140,7 +153,14 @@ class AppUpdateService {
               ),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
+              onPressed: () async {
+                await prefs.setString(_prefLastPromptVersion, latestVersion);
+                await prefs.setInt(
+                  _prefLastPromptMs,
+                  DateTime.now().millisecondsSinceEpoch,
+                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              },
               child: const Text('Later'),
             ),
             ElevatedButton.icon(
@@ -160,6 +180,8 @@ class AppUpdateService {
       );
     } catch (e) {
       debugPrint('AppUpdateService check skipped: $e');
+    } finally {
+      _isChecking = false;
     }
   }
 
@@ -188,14 +210,14 @@ class AppUpdateService {
   static Future<Map<String, String>?> _fetchLatestFromWebRedirect() async {
     HttpClient? client;
     try {
-      client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
       final request = await client
           .getUrl(Uri.parse(_latestReleaseWeb))
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 12));
       request.followRedirects = false;
       request.headers.set('User-Agent', 'SmartLibraryApp');
 
-      final response = await request.close().timeout(const Duration(seconds: 5));
+      final response = await request.close().timeout(const Duration(seconds: 12));
       await response.drain<void>();
       final location = (response.headers.value('location') ?? '').trim();
       final match = RegExp(r'/releases/tag/([vV]?[0-9]+(?:\.[0-9]+)*)').firstMatch(location);
@@ -220,14 +242,14 @@ class AppUpdateService {
   static Future<Map<String, String>?> _fetchLatestFromApi() async {
     HttpClient? client;
     try {
-      client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
       final request = await client
           .getUrl(Uri.parse(_latestReleaseApi))
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 12));
       request.headers.set('Accept', 'application/vnd.github+json');
       request.headers.set('User-Agent', 'SmartLibraryApp');
 
-      final response = await request.close().timeout(const Duration(seconds: 5));
+      final response = await request.close().timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) return null;
 
       final bodyText = await response.transform(utf8.decoder).join();
