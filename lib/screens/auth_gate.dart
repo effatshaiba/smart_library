@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../admin_dashboard.dart';
 import '../member_dashboard.dart';
+import '../services/supabase_service.dart';
 import '../services/user_session_service.dart';
 import 'login_screen.dart';
 
@@ -43,6 +44,22 @@ class _AuthGateState extends State<AuthGate> {
         return _AuthDestination.admin(profile);
       }
       if (role == 'member') {
+        final fsActive = profile['isActive'] ?? profile['is_active'];
+        bool isMemberActive = fsActive is bool ? fsActive : true;
+        if (isMemberActive) {
+          final sbProfile = await SupabaseService.fetchMemberProfile(
+            uid: user.uid,
+            email: (profile['email'] ?? user.email ?? '').toString().trim(),
+          );
+          final sbActive = sbProfile?['is_active'] ?? sbProfile?['isActive'];
+          if (sbActive == false) {
+            isMemberActive = false;
+          }
+        }
+        if (!isMemberActive) {
+          await UserSessionService.signOut();
+          return const _AuthDestination.login();
+        }
         return _AuthDestination.member(profile);
       }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,6 +10,7 @@ import 'member_book_catalog.dart';
 import 'member_borrowing_history.dart';
 import 'membernotification.dart';
 import 'screens/login_screen.dart';
+import 'screens/settings_screen.dart';
 import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
@@ -717,6 +719,145 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     );
   }
 
+  void _showAdminInformationDialog() {
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(
+                Icons.admin_panel_settings_outlined,
+                color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade800,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Admin Information',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              future: FirebaseFirestore.instance
+                  .collection('users')
+                  .where('role', isEqualTo: 'admin')
+                  .get(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (snapshot.hasError) {
+                  return Text(
+                    'Could not load admin information: ${snapshot.error}',
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                  );
+                }
+
+                final docs = snapshot.data?.docs ?? [];
+                if (docs.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'No admin contact information available.',
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  );
+                }
+
+                return SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: docs.map((doc) {
+                      final data = doc.data();
+                      final name = (data['fullName'] ??
+                              data['full_name'] ??
+                              data['name'] ??
+                              'Library Admin')
+                          .toString()
+                          .trim();
+                      final email = (data['email'] ?? '').toString().trim();
+                      final phone = (data['phone'] ?? '').toString().trim();
+
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.white10 : Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isDark ? Colors.grey.shade700 : Colors.blue.shade100,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _adminInfoRow(Icons.person_outline, 'Name', name),
+                            const SizedBox(height: 8),
+                            _adminInfoRow(
+                              Icons.email_outlined,
+                              'Email',
+                              email.isNotEmpty ? email : 'Not provided',
+                            ),
+                            const SizedBox(height: 8),
+                            _adminInfoRow(
+                              Icons.phone_outlined,
+                              'Phone',
+                              phone.isNotEmpty ? phone : 'Not provided',
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _adminInfoRow(IconData icon, String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 17, color: Colors.blue.shade700),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+              Text(
+                value,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -744,6 +885,71 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         elevation: 0,
         actions: [
           const DarkModeToggleButton(),
+          PopupMenuButton<String>(
+            icon: Icon(
+              Icons.more_vert,
+              color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+            ),
+            tooltip: 'More options',
+            onSelected: (value) {
+              if (value == 'admin_info') {
+                _showAdminInformationDialog();
+              } else if (value == 'settings') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const SettingsScreen(roleLabel: 'Member'),
+                  ),
+                );
+              } else if (value == 'refresh') {
+                _loadMemberProfile();
+              } else if (value == 'photo') {
+                _showPhotoOptions();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem<String>(
+                value: 'admin_info',
+                child: Row(
+                  children: [
+                    Icon(Icons.admin_panel_settings_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Admin Information'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'settings',
+                child: Row(
+                  children: [
+                    Icon(Icons.settings_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Settings'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'refresh',
+                child: Row(
+                  children: [
+                    Icon(Icons.refresh, size: 18),
+                    SizedBox(width: 10),
+                    Text('Refresh Profile'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'photo',
+                child: Row(
+                  children: [
+                    Icon(Icons.photo_camera_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Profile Photo'),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
       body: _isLoadingProfile
@@ -1350,54 +1556,6 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Log Out Button
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red.shade600,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
-                onPressed: () {
-                  showDialog(
-                    context: context,
-                    builder: (dialogContext) => AlertDialog(
-                      title: const Text('Log Out'),
-                      content: const Text('Are you sure you want to log out of your account?'),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(dialogContext),
-                          child: const Text('Cancel'),
-                        ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                          onPressed: () async {
-                            Navigator.pop(dialogContext);
-                            await UserSessionService.signOut();
-                            if (!context.mounted) return;
-                            Navigator.pushAndRemoveUntil(
-                              context,
-                              MaterialPageRoute(builder: (_) => const LoginScreen()),
-                              (route) => false,
-                            );
-                          },
-                          child: const Text('Log Out', style: TextStyle(color: Colors.white)),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.logout_rounded, color: Colors.white, size: 20),
-                label: const Text(
-                  'Log Out of Account',
-                  style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-                ),
               ),
             ),
             const SizedBox(height: 24),

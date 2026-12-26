@@ -619,6 +619,8 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
         });
       },
       onAddNew: (sheetSetState) => _showAddAuthorDialog(sheetSetState),
+      onEdit: (sheetSetState, item) => _showEditAuthorDialog(sheetSetState, item),
+      onDelete: (sheetSetState, item) => _deleteAuthor(sheetSetState, item),
     );
   }
 
@@ -658,6 +660,8 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
         });
       },
       onAddNew: (sheetSetState) => _showAddPublisherDialog(sheetSetState),
+      onEdit: (sheetSetState, item) => _showEditPublisherDialog(sheetSetState, item),
+      onDelete: (sheetSetState, item) => _deletePublisher(sheetSetState, item),
     );
   }
 
@@ -672,6 +676,8 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     required VoidCallback onReset,
     required ValueChanged<String> onSelect,
     required Future<void> Function(StateSetter) onAddNew,
+    required Future<void> Function(StateSetter, Map<String, dynamic>) onEdit,
+    required Future<void> Function(StateSetter, Map<String, dynamic>) onDelete,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet(
@@ -831,13 +837,37 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                                           ),
                                         ),
                                         if (isSelected) ...[
-                                          const SizedBox(width: 8),
+                                          const SizedBox(width: 4),
                                           Icon(
                                             Icons.check_circle,
                                             color: Colors.blue.shade700,
-                                            size: 20,
+                                            size: 18,
                                           ),
                                         ],
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.edit_outlined,
+                                            size: 18,
+                                            color: Colors.blue.shade700,
+                                          ),
+                                          tooltip: 'Edit',
+                                          visualDensity: VisualDensity.compact,
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                          onPressed: () => onEdit(sheetSetState, item),
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 18,
+                                            color: Colors.redAccent,
+                                          ),
+                                          tooltip: 'Delete',
+                                          visualDensity: VisualDensity.compact,
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                          onPressed: () => onDelete(sheetSetState, item),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -915,6 +945,90 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     }
   }
 
+  Future<void> _showEditAuthorDialog(
+    StateSetter sheetSetState,
+    Map<String, dynamic> author,
+  ) async {
+    final oldName = (author['name'] ?? '').toString().trim();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _AddAuthorDialog(existingAuthor: author),
+    );
+    if (saved == true && mounted) {
+      await _loadBooks();
+      sheetSetState(() {});
+      if (_selectedAuthor != null &&
+          _selectedAuthor!.toLowerCase() == oldName.toLowerCase()) {
+        setState(() => _selectedAuthor = null);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Author updated!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteAuthor(
+    StateSetter sheetSetState,
+    Map<String, dynamic> author,
+  ) async {
+    final name = (author['name'] ?? 'Author').toString().trim();
+    final id = author['id'];
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Author'),
+        content: Text('Are you sure you want to delete "$name"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || id == null) return;
+
+    try {
+      await SupabaseService.deleteAuthor(id);
+      if (!mounted) return;
+      await _loadBooks();
+      if (_selectedAuthor != null &&
+          _selectedAuthor!.toLowerCase() == name.toLowerCase()) {
+        setState(() {
+          _selectedAuthor = null;
+          _selectedCategoryChip = 'All Books';
+        });
+      }
+      sheetSetState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Author "$name" deleted.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to delete author: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
   Future<void> _showAddPublisherDialog(StateSetter sheetSetState) async {
     final saved = await showDialog<bool>(
       context: context,
@@ -931,6 +1045,90 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
           ),
         );
       }
+    }
+  }
+
+  Future<void> _showEditPublisherDialog(
+    StateSetter sheetSetState,
+    Map<String, dynamic> publisher,
+  ) async {
+    final oldName = (publisher['name'] ?? '').toString().trim();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _AddPublisherDialog(existingPublisher: publisher),
+    );
+    if (saved == true && mounted) {
+      await _loadBooks();
+      sheetSetState(() {});
+      if (_selectedPublisher != null &&
+          _selectedPublisher!.toLowerCase() == oldName.toLowerCase()) {
+        setState(() => _selectedPublisher = null);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Publisher updated!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _deletePublisher(
+    StateSetter sheetSetState,
+    Map<String, dynamic> publisher,
+  ) async {
+    final name = (publisher['name'] ?? 'Publisher').toString().trim();
+    final id = publisher['id'];
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Publisher'),
+        content: Text('Are you sure you want to delete "$name"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || id == null) return;
+
+    try {
+      await SupabaseService.deletePublisher(id);
+      if (!mounted) return;
+      await _loadBooks();
+      if (_selectedPublisher != null &&
+          _selectedPublisher!.toLowerCase() == name.toLowerCase()) {
+        setState(() {
+          _selectedPublisher = null;
+          _selectedCategoryChip = 'All Books';
+        });
+      }
+      sheetSetState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Publisher "$name" deleted.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to delete publisher: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
     }
   }
 
@@ -1254,6 +1452,98 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
     );
   }
 
+  Future<void> _showEditCategoryDialog(
+    StateSetter sheetSetState,
+    BookCategoryInfo cat,
+  ) async {
+    final edited = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _AddCategoryDialog(
+        initialName: cat.name,
+        initialDescription: cat.description,
+      ),
+    );
+    if (edited == null || !mounted) return;
+
+    final newName = edited['name'] ?? '';
+    final newDesc = edited['description'] ?? '';
+    final ok = BookCategories.updateCategory(
+      cat.name,
+      newName: newName,
+      description: newDesc,
+    );
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not update category to "$newName".'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    await SupabaseService.updateCategory(
+      oldName: cat.name,
+      newName: newName,
+      description: newDesc,
+    );
+    if (!mounted) return;
+    if (_selectedCategory != null &&
+        _selectedCategory!.toLowerCase() == cat.name.toLowerCase()) {
+      setState(() => _selectedCategory = newName);
+    }
+    sheetSetState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Category "$newName" updated!'),
+        backgroundColor: Colors.green,
+      ),
+    );
+  }
+
+  Future<void> _deleteCategory(
+    StateSetter sheetSetState,
+    BookCategoryInfo cat,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Category'),
+        content: Text('Are you sure you want to delete "${cat.name}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    BookCategories.removeCategory(cat.name);
+    await SupabaseService.deleteCategory(cat.name);
+    if (!mounted) return;
+    if (_selectedCategory != null &&
+        _selectedCategory!.toLowerCase() == cat.name.toLowerCase()) {
+      setState(() {
+        _selectedCategory = null;
+        _selectedCategoryChip = 'All Books';
+      });
+    }
+    sheetSetState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Category "${cat.name}" deleted.'),
+        backgroundColor: Colors.green,
+      ),
+    );
+  }
+
   void _showFilterBottomSheet() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet(
@@ -1407,13 +1697,37 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
                                     ),
                                   ),
                                   if (isSelected) ...[
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 4),
                                     Icon(
                                       Icons.check_circle,
                                       color: Colors.blue.shade700,
-                                      size: 20,
+                                      size: 18,
                                     ),
                                   ],
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                      color: Colors.blue.shade700,
+                                    ),
+                                    tooltip: 'Edit',
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    onPressed: () => _showEditCategoryDialog(sheetSetState, cat),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 18,
+                                      color: Colors.redAccent,
+                                    ),
+                                    tooltip: 'Delete',
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    onPressed: () => _deleteCategory(sheetSetState, cat),
+                                  ),
                                 ],
                               ),
                             ),
@@ -1473,15 +1787,30 @@ class _BookCatalogScreenState extends State<BookCatalogScreen> {
 }
 
 class _AddCategoryDialog extends StatefulWidget {
-  const _AddCategoryDialog();
+  final String? initialName;
+  final String? initialDescription;
+
+  const _AddCategoryDialog({
+    this.initialName,
+    this.initialDescription,
+  });
 
   @override
   State<_AddCategoryDialog> createState() => _AddCategoryDialogState();
 }
 
 class _AddCategoryDialogState extends State<_AddCategoryDialog> {
-  final _nameController = TextEditingController();
-  final _descController = TextEditingController();
+  late final TextEditingController _nameController;
+  late final TextEditingController _descController;
+
+  bool get _isEditing => widget.initialName != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName ?? '');
+    _descController = TextEditingController(text: widget.initialDescription ?? '');
+  }
 
   @override
   void dispose() {
@@ -1493,7 +1822,7 @@ class _AddCategoryDialogState extends State<_AddCategoryDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add Book Category'),
+      title: Text(_isEditing ? 'Edit Book Category' : 'Add Book Category'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1542,7 +1871,10 @@ class _AddCategoryDialogState extends State<_AddCategoryDialog> {
               'description': _descController.text.trim(),
             });
           },
-          child: const Text('Add Category', style: TextStyle(color: Colors.white)),
+          child: Text(
+            _isEditing ? 'Save Changes' : 'Add Category',
+            style: const TextStyle(color: Colors.white),
+          ),
         ),
       ],
     );
@@ -1550,16 +1882,31 @@ class _AddCategoryDialogState extends State<_AddCategoryDialog> {
 }
 
 class _AddAuthorDialog extends StatefulWidget {
-  const _AddAuthorDialog();
+  final Map<String, dynamic>? existingAuthor;
+
+  const _AddAuthorDialog({this.existingAuthor});
 
   @override
   State<_AddAuthorDialog> createState() => _AddAuthorDialogState();
 }
 
 class _AddAuthorDialogState extends State<_AddAuthorDialog> {
-  final _nameController = TextEditingController();
-  final _bioController = TextEditingController();
+  late final TextEditingController _nameController;
+  late final TextEditingController _bioController;
   bool _isSaving = false;
+
+  bool get _isEditing => widget.existingAuthor != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(
+      text: (widget.existingAuthor?['name'] ?? '').toString(),
+    );
+    _bioController = TextEditingController(
+      text: (widget.existingAuthor?['bio'] ?? '').toString(),
+    );
+  }
 
   @override
   void dispose() {
@@ -1581,10 +1928,18 @@ class _AddAuthorDialogState extends State<_AddAuthorDialog> {
     }
     setState(() => _isSaving = true);
     try {
-      await SupabaseService.insertAuthor(
-        name: name,
-        bio: _bioController.text.trim(),
-      );
+      if (_isEditing) {
+        await SupabaseService.updateAuthor(
+          id: widget.existingAuthor!['id'],
+          name: name,
+          bio: _bioController.text.trim(),
+        );
+      } else {
+        await SupabaseService.insertAuthor(
+          name: name,
+          bio: _bioController.text.trim(),
+        );
+      }
       if (!mounted) return;
       Navigator.pop(context, true);
     } catch (e) {
@@ -1602,7 +1957,7 @@ class _AddAuthorDialogState extends State<_AddAuthorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add Author'),
+      title: Text(_isEditing ? 'Edit Author' : 'Add Author'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1637,7 +1992,7 @@ class _AddAuthorDialogState extends State<_AddAuthorDialog> {
           style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade700),
           onPressed: _isSaving ? null : _save,
           child: Text(
-            _isSaving ? 'Saving...' : 'Save Author',
+            _isSaving ? 'Saving...' : (_isEditing ? 'Save Changes' : 'Save Author'),
             style: const TextStyle(color: Colors.white),
           ),
         ),
@@ -1647,17 +2002,35 @@ class _AddAuthorDialogState extends State<_AddAuthorDialog> {
 }
 
 class _AddPublisherDialog extends StatefulWidget {
-  const _AddPublisherDialog();
+  final Map<String, dynamic>? existingPublisher;
+
+  const _AddPublisherDialog({this.existingPublisher});
 
   @override
   State<_AddPublisherDialog> createState() => _AddPublisherDialogState();
 }
 
 class _AddPublisherDialogState extends State<_AddPublisherDialog> {
-  final _nameController = TextEditingController();
-  final _addressController = TextEditingController();
-  final _contactController = TextEditingController();
+  late final TextEditingController _nameController;
+  late final TextEditingController _addressController;
+  late final TextEditingController _contactController;
   bool _isSaving = false;
+
+  bool get _isEditing => widget.existingPublisher != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(
+      text: (widget.existingPublisher?['name'] ?? '').toString(),
+    );
+    _addressController = TextEditingController(
+      text: (widget.existingPublisher?['address'] ?? '').toString(),
+    );
+    _contactController = TextEditingController(
+      text: (widget.existingPublisher?['contact'] ?? '').toString(),
+    );
+  }
 
   @override
   void dispose() {
@@ -1680,11 +2053,20 @@ class _AddPublisherDialogState extends State<_AddPublisherDialog> {
     }
     setState(() => _isSaving = true);
     try {
-      await SupabaseService.insertPublisher(
-        name: name,
-        address: _addressController.text.trim(),
-        contact: _contactController.text.trim(),
-      );
+      if (_isEditing) {
+        await SupabaseService.updatePublisher(
+          id: widget.existingPublisher!['id'],
+          name: name,
+          address: _addressController.text.trim(),
+          contact: _contactController.text.trim(),
+        );
+      } else {
+        await SupabaseService.insertPublisher(
+          name: name,
+          address: _addressController.text.trim(),
+          contact: _contactController.text.trim(),
+        );
+      }
       if (!mounted) return;
       Navigator.pop(context, true);
     } catch (e) {
@@ -1702,7 +2084,7 @@ class _AddPublisherDialogState extends State<_AddPublisherDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add Publisher'),
+      title: Text(_isEditing ? 'Edit Publisher' : 'Add Publisher'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1745,7 +2127,7 @@ class _AddPublisherDialogState extends State<_AddPublisherDialog> {
           style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade700),
           onPressed: _isSaving ? null : _save,
           child: Text(
-            _isSaving ? 'Saving...' : 'Save Publisher',
+            _isSaving ? 'Saving...' : (_isEditing ? 'Save Changes' : 'Save Publisher'),
             style: const TextStyle(color: Colors.white),
           ),
         ),

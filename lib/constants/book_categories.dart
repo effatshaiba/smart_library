@@ -72,6 +72,42 @@ class BookCategories {
     return true;
   }
 
+  /// Updates an existing category's name and/or description.
+  static bool updateCategory(
+    String oldName, {
+    required String newName,
+    String description = '',
+  }) {
+    final cleanNew = newName.trim();
+    if (cleanNew.isEmpty) return false;
+    final idx = items.indexWhere(
+      (c) => c.name.toLowerCase() == oldName.trim().toLowerCase(),
+    );
+    if (idx == -1) return false;
+
+    final duplicate = items.asMap().entries.any(
+      (e) => e.key != idx && e.value.name.toLowerCase() == cleanNew.toLowerCase(),
+    );
+    if (duplicate) return false;
+
+    final existing = items[idx];
+    items[idx] = BookCategoryInfo(
+      name: cleanNew,
+      description: description.trim().isNotEmpty
+          ? description.trim()
+          : 'Books in the $cleanNew category.',
+      icon: existing.icon,
+    );
+    return true;
+  }
+
+  /// Removes a category by name.
+  static void removeCategory(String name) {
+    items.removeWhere(
+      (c) => c.name.toLowerCase() == name.trim().toLowerCase(),
+    );
+  }
+
   /// Returns the canonical category name if [rawCategory] matches one of the
   /// 6 standard categories exactly (case-insensitive, trimmed), or null.
   static String? matchStandardCategory(Object? rawCategory) {

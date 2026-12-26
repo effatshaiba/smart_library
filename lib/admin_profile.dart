@@ -10,6 +10,7 @@ import 'book_catalog_admin.dart';
 import 'circulation.dart';
 import 'screens/admin/admin_members_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/settings_screen.dart';
 import 'services/supabase_service.dart';
 import 'services/user_session_service.dart';
 import 'widgets/dark_mode_toggle_button.dart';
@@ -549,6 +550,77 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         iconTheme: IconThemeData(color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900),
         actions: [
           const DarkModeToggleButton(),
+          PopupMenuButton<String>(
+            icon: Icon(
+              Icons.more_vert,
+              color: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade900,
+            ),
+            tooltip: 'More options',
+            onSelected: (value) {
+              if (value == 'members') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const AdminMembersScreen(),
+                  ),
+                );
+              } else if (value == 'settings') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const SettingsScreen(roleLabel: 'Admin'),
+                  ),
+                );
+              } else if (value == 'refresh') {
+                _loadAdminProfile();
+                _loadGovernanceStats();
+              } else if (value == 'photo') {
+                _showPhotoOptions();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem<String>(
+                value: 'members',
+                child: Row(
+                  children: [
+                    Icon(Icons.people_outline, size: 18),
+                    SizedBox(width: 10),
+                    Text('Member List'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'settings',
+                child: Row(
+                  children: [
+                    Icon(Icons.settings_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Settings'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'refresh',
+                child: Row(
+                  children: [
+                    Icon(Icons.refresh, size: 18),
+                    SizedBox(width: 10),
+                    Text('Refresh Profile'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'photo',
+                child: Row(
+                  children: [
+                    Icon(Icons.photo_camera_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Profile Photo'),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
       body: _isLoadingProfile
@@ -1038,73 +1110,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                           ],
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Log Out Button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red.shade600,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 0,
-                      ),
-                      onPressed: () {
-                        showDialog(
-                          context: context,
-                          builder: (dialogContext) => AlertDialog(
-                            title: const Text('Log Out'),
-                            content: const Text(
-                              'Are you sure you want to log out of the Admin Portal?',
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(dialogContext),
-                                child: const Text('Cancel'),
-                              ),
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.red,
-                                ),
-                                onPressed: () async {
-                                  Navigator.pop(dialogContext);
-                                  await UserSessionService.signOut();
-                                  if (!context.mounted) return;
-                                  Navigator.pushAndRemoveUntil(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => const LoginScreen(),
-                                    ),
-                                    (route) => false,
-                                  );
-                                },
-                                child: const Text(
-                                  'Log Out',
-                                  style: TextStyle(color: Colors.white),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                      icon: const Icon(
-                        Icons.logout_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                      label: const Text(
-                        'Log Out of Portal',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
                     ),
                   ),
                   const SizedBox(height: 24),

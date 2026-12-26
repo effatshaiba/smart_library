@@ -165,6 +165,56 @@ class SupabaseService {
     }
   }
 
+  static Future<void> updateMember(
+    dynamic memberId,
+    Map<String, dynamic> updates,
+  ) async {
+    try {
+      await client.from('members').update(updates).eq('id', memberId);
+    } catch (e) {
+      debugPrint('Supabase updateMember error: $e');
+      rethrow;
+    }
+  }
+
+  static Future<bool> setMemberActiveStatus({
+    dynamic memberId,
+    String? uid,
+    String? email,
+    required bool isActive,
+  }) async {
+    try {
+      if (memberId != null) {
+        final rows = await client
+            .from('members')
+            .update({'is_active': isActive})
+            .eq('id', memberId)
+            .select();
+        if (rows.isNotEmpty) return true;
+      }
+      if (uid != null && uid.trim().isNotEmpty) {
+        final rows = await client
+            .from('members')
+            .update({'is_active': isActive})
+            .eq('firebase_uid', uid.trim())
+            .select();
+        if (rows.isNotEmpty) return true;
+      }
+      if (email != null && email.trim().isNotEmpty) {
+        final rows = await client
+            .from('members')
+            .update({'is_active': isActive})
+            .ilike('email', email.trim())
+            .select();
+        if (rows.isNotEmpty) return true;
+      }
+      return false;
+    } catch (e) {
+      debugPrint('Supabase setMemberActiveStatus error: $e');
+      return false;
+    }
+  }
+
   /// Ensures a member (from Firebase Auth / Firestore) exists in Supabase `members` table.
   /// Inserts if missing, or updates missing fields if already present.
   static Future<void> syncMemberToSupabase({
@@ -1250,6 +1300,30 @@ class SupabaseService {
     });
   }
 
+  /// Sends a direct notice/alert from Admin to an individual member.
+  static Future<void> sendDirectMemberNotification({
+    required Map<String, dynamic> member,
+    required String title,
+    required String message,
+  }) async {
+    final memberId = member['id'];
+    final firebaseUid = (member['firebase_uid'] ?? member['uid'] ?? '').toString().trim();
+    final email = (member['email'] ?? '').toString().trim();
+    final studentId = (member['student_id'] ?? member['studentId'] ?? '').toString().trim();
+
+    await client.from('notifications').insert({
+      if (memberId != null) 'member_id': memberId,
+      if (firebaseUid.isNotEmpty) 'firebase_uid': firebaseUid,
+      if (email.isNotEmpty) 'email': email,
+      if (studentId.isNotEmpty) 'student_id': studentId,
+      'target': 'member',
+      'type': 'general',
+      'title': title.trim(),
+      'message': message.trim(),
+      'is_read': false,
+    });
+  }
+
   /// Fetches active loans that are due tomorrow, due today, or overdue for Admin monitoring.
   static Future<List<Map<String, dynamic>>> fetchAdminDueAlerts() async {
     final now = DateTime.now();
@@ -1481,6 +1555,32 @@ class SupabaseService {
     }
   }
 
+  static Future<void> updateCategory({
+    required String oldName,
+    required String newName,
+    String description = '',
+  }) async {
+    try {
+      await client
+          .from('categories')
+          .update({
+            'name': newName.trim(),
+            'description': description.trim(),
+          })
+          .ilike('name', oldName.trim());
+    } catch (e) {
+      debugPrint('Supabase updateCategory skipped: $e');
+    }
+  }
+
+  static Future<void> deleteCategory(String name) async {
+    try {
+      await client.from('categories').delete().ilike('name', name.trim());
+    } catch (e) {
+      debugPrint('Supabase deleteCategory skipped: $e');
+    }
+  }
+
   // ----------------------------------------------------
   // Authors & Publishers (Supabase `authors` & `publishers`)
   // ----------------------------------------------------
@@ -1508,6 +1608,17 @@ class SupabaseService {
         .limit(1);
     final list = List<Map<String, dynamic>>.from(rows);
     return list.isNotEmpty ? list.first : {'name': name.trim(), 'bio': bio.trim()};
+  }
+
+  static Future<void> updateAuthor({
+    required dynamic id,
+    required String name,
+    String bio = '',
+  }) async {
+    await client.from('authors').update({
+      'name': name.trim(),
+      'bio': bio.trim(),
+    }).eq('id', id);
   }
 
   static Future<void> deleteAuthor(dynamic id) async {
@@ -1546,6 +1657,19 @@ class SupabaseService {
             'address': address.trim(),
             'contact': contact.trim(),
           };
+  }
+
+  static Future<void> updatePublisher({
+    required dynamic id,
+    required String name,
+    String address = '',
+    String contact = '',
+  }) async {
+    await client.from('publishers').update({
+      'name': name.trim(),
+      'address': address.trim(),
+      'contact': contact.trim(),
+    }).eq('id', id);
   }
 
   static Future<void> deletePublisher(dynamic id) async {

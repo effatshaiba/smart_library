@@ -122,14 +122,14 @@ class _AdminNotificationScreenState extends State<AdminNotificationScreen> {
   }
 
   Future<void> _showSendAlertDialog() async {
-    final sent = await showDialog<bool>(
+    final result = await showDialog<String>(
       context: context,
       builder: (_) => const _SendBroadcastDialog(),
     );
-    if (sent == true && mounted) {
+    if (result != null && result.isNotEmpty && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Announcement sent to all members!'),
+        SnackBar(
+          content: Text(result),
           backgroundColor: Colors.green,
         ),
       );
@@ -654,12 +654,44 @@ class _SendBroadcastDialogState extends State<_SendBroadcastDialog> {
   final _titleController = TextEditingController();
   final _messageController = TextEditingController();
   bool _isSending = false;
+  bool _sendToAll = true;
+  bool _isLoadingMembers = true;
+  List<Map<String, dynamic>> _members = [];
+  Map<String, dynamic>? _selectedMember;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMembers();
+  }
+
+  Future<void> _loadMembers() async {
+    try {
+      final list = await SupabaseService.fetchMembers();
+      if (!mounted) return;
+      setState(() {
+        _members = list;
+        _isLoadingMembers = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoadingMembers = false);
+    }
+  }
 
   @override
   void dispose() {
     _titleController.dispose();
     _messageController.dispose();
     super.dispose();
+  }
+
+  String _memberLabel(Map<String, dynamic> m) {
+    final name = (m['full_name'] ?? m['fullName'] ?? m['name'] ?? 'Member').toString().trim();
+    final studentId = (m['student_id'] ?? m['studentId'] ?? '').toString().trim();
+    final email = (m['email'] ?? '').toString().trim();
+    final extra = studentId.isNotEmpty ? studentId : email;
+    return extra.isNotEmpty ? '$name ($extra)' : name;
   }
 
   Future<void> _send() async {
@@ -674,15 +706,38 @@ class _SendBroadcastDialogState extends State<_SendBroadcastDialog> {
       );
       return;
     }
+    if (!_sendToAll && _selectedMember == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select a member.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
 
     setState(() => _isSending = true);
     try {
-      await SupabaseService.sendBroadcastNotification(
-        title: title,
-        message: message,
-      );
-      if (!mounted) return;
-      Navigator.pop(context, true);
+      if (_sendToAll) {
+        await SupabaseService.sendBroadcastNotification(
+          title: title,
+          message: message,
+        );
+        if (!mounted) return;
+        Navigator.pop(context, 'Announcement sent to all members!');
+      } else {
+        final member = _selectedMember!;
+        await SupabaseService.sendDirectMemberNotification(
+          member: member,
+          title: title,
+          message: message,
+        );
+        if (!mounted) return;
+        final name = (member['full_name'] ?? member['fullName'] ?? member['name'] ?? 'member')
+            .toString()
+            .trim();
+        Navigator.pop(context, 'Notice sent to $name!');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSending = false);
@@ -698,33 +753,87 @@ class _SendBroadcastDialogState extends State<_SendBroadcastDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Send Alert to Members'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _titleController,
-            decoration: const InputDecoration(
-              labelText: 'Title',
-              hintText: 'e.g. Library Notice',
-              border: OutlineInputBorder(),
+      title: const Text('Send Notice / Alert'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('All Members')),
+                    selected: _sendToAll,
+                    onSelected: _isSending ? null : (_) => setState(() => _sendToAll = true),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('Single Member')),
+                    selected: !_sendToAll,
+                    onSelected: _isSending ? null : (_) => setState(() => _sendToAll = false),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _messageController,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Message',
-              hintText: 'Write your announcement...',
-              border: OutlineInputBorder(),
+            if (!_sendToAll) ...[
+              const SizedBox(height: 12),
+              _isLoadingMembers
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : DropdownButtonFormField<Map<String, dynamic>>(
+                      value: _selectedMember,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Select Member',
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                      items: _members
+                          .map(
+                            (m) => DropdownMenuItem<Map<String, dynamic>>(
+                              value: m,
+                              child: Text(
+                                _memberLabel(m),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: _isSending ? null : (val) => setState(() => _selectedMember = val),
+                    ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _titleController,
+              decoration: const InputDecoration(
+                labelText: 'Title',
+                hintText: 'e.g. Library Notice',
+                border: OutlineInputBorder(),
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _messageController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Message',
+                hintText: 'Write your notice...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
-          onPressed: _isSending ? null : () => Navigator.pop(context, false),
+          onPressed: _isSending ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
         ElevatedButton(

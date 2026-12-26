@@ -135,6 +135,32 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       } else if (actualRole == 'member') {
+        final fsActive = userData['isActive'] ?? userData['is_active'];
+        bool isMemberActive = fsActive is bool ? fsActive : true;
+        if (isMemberActive) {
+          final sbProfile = await SupabaseService.fetchMemberProfile(
+            uid: uid,
+            email: (userData['email'] ?? email).toString().trim(),
+          );
+          final sbActive = sbProfile?['is_active'] ?? sbProfile?['isActive'];
+          if (sbActive == false) {
+            isMemberActive = false;
+          }
+        }
+        if (!isMemberActive) {
+          await UserSessionService.signOut();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Your account has been deactivated by the library admin.',
+              ),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+          return;
+        }
+
         await SupabaseService.syncMemberToSupabase(
           uid: uid,
           fullName: resolvedName,
