@@ -392,6 +392,9 @@ class _AddBookScreenState extends State<AddBookScreen> {
     try {
       final image = await ImagePicker().pickImage(
         source: ImageSource.gallery,
+        maxWidth: 600,
+        maxHeight: 900,
+        imageQuality: 70,
       );
       if (image == null) return;
 

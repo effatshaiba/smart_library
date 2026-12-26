@@ -384,6 +384,8 @@ class _MemberReservationScreenState extends State<MemberReservationScreen> {
             child: Image.network(
               coverImageUrl,
               fit: BoxFit.cover,
+              cacheWidth: 440,
+              gaplessPlayback: true,
               errorBuilder: (_, __, ___) => _buildFallbackNavyCover(title, author, category),
             ),
           ),
@@ -410,6 +412,8 @@ class _MemberReservationScreenState extends State<MemberReservationScreen> {
               child: Image.memory(
                 bytes,
                 fit: BoxFit.cover,
+                cacheWidth: 440,
+                gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => _buildFallbackNavyCover(title, author, category),
               ),
             ),

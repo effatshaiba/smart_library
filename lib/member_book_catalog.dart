@@ -8,6 +8,7 @@ import 'book_reservation_member.dart';
 import 'constants/book_categories.dart';
 import 'placeholder_screen.dart';
 import 'services/supabase_service.dart';
+import 'widgets/book_cover_image.dart';
 import 'widgets/dark_mode_toggle_button.dart';
 
 class MemberCatalogScreen extends StatefulWidget {
@@ -1048,39 +1049,7 @@ class _MemberCatalogScreenState extends State<MemberCatalogScreen> {
   }
 
   Widget _buildCoverThumbnail(String? coverImageUrl) {
-    if (coverImageUrl != null && coverImageUrl.isNotEmpty) {
-      if (coverImageUrl.startsWith('http://') || coverImageUrl.startsWith('https://')) {
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.network(
-            coverImageUrl,
-            width: 60,
-            height: 80,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => _buildPlaceholderCover(),
-          ),
-        );
-      } else if (coverImageUrl.startsWith('data:image')) {
-        try {
-          final commaIndex = coverImageUrl.indexOf(',');
-          final base64Data = commaIndex != -1 ? coverImageUrl.substring(commaIndex + 1) : coverImageUrl;
-          final bytes = base64Decode(base64Data);
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.memory(
-              bytes,
-              width: 60,
-              height: 80,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _buildPlaceholderCover(),
-            ),
-          );
-        } catch (_) {
-          return _buildPlaceholderCover();
-        }
-      }
-    }
-    return _buildPlaceholderCover();
+    return BookCoverImage(coverImageUrl: coverImageUrl);
   }
 
   Widget _buildPlaceholderCover() {
