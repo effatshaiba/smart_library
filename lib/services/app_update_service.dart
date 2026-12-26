@@ -7,8 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 class AppUpdateService {
   // Keep this in sync with `version:` in pubspec.yaml (without the +buildNumber)
-  static const String currentVersion = '1.0.5';
+  static const String currentVersion = '1.0.7';
 
+  static const String _latestReleaseWeb =
+      'https://github.com/effatshaiba/smart_library/releases/latest';
   static const String _latestReleaseApi =
       'https://api.github.com/repos/effatshaiba/smart_library/releases/latest';
   static const String _fallbackDownloadUrl =
@@ -30,26 +32,27 @@ class AppUpdateService {
     _checkedThisSession = true;
 
     try {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 5);
-      final request = await client
-          .getUrl(Uri.parse(_latestReleaseApi))
-          .timeout(const Duration(seconds: 5));
-      request.headers.set('Accept', 'application/vnd.github+json');
-      request.headers.set('User-Agent', 'SmartLibraryApp');
+      String latestVersion = '';
+      String downloadUrl = _fallbackDownloadUrl;
+      String releaseNotes = '';
 
-      final response = await request.close().timeout(const Duration(seconds: 5));
-      if (response.statusCode != 200) {
-        client.close();
-        return;
+      // 1. Primary: Check GitHub releases/latest redirect (no 60/hr API rate limit)
+      final webResult = await _fetchLatestFromWebRedirect();
+      if (webResult != null) {
+        latestVersion = webResult['version'] ?? '';
+        downloadUrl = webResult['downloadUrl'] ?? _fallbackDownloadUrl;
       }
 
-      final bodyText = await response.transform(utf8.decoder).join();
-      client.close();
+      // 2. Fallback: GitHub REST API (gives release notes when not rate-limited)
+      if (latestVersion.isEmpty) {
+        final apiResult = await _fetchLatestFromApi();
+        if (apiResult != null) {
+          latestVersion = apiResult['version'] ?? '';
+          downloadUrl = apiResult['downloadUrl'] ?? _fallbackDownloadUrl;
+          releaseNotes = apiResult['notes'] ?? '';
+        }
+      }
 
-      final Map<String, dynamic> data = jsonDecode(bodyText);
-      final rawTag = (data['tag_name'] ?? '').toString().trim();
-      final latestVersion = rawTag.replaceFirst(RegExp(r'^[vV]'), '');
       if (latestVersion.isEmpty || !_isNewerVersion(latestVersion, currentVersion)) {
         return;
       }
@@ -68,22 +71,6 @@ class AppUpdateService {
         }
       }
 
-      String downloadUrl = _fallbackDownloadUrl;
-      final assets = data['assets'];
-      if (assets is List) {
-        for (final asset in assets) {
-          if (asset is Map) {
-            final name = (asset['name'] ?? '').toString().toLowerCase();
-            final url = (asset['browser_download_url'] ?? '').toString().trim();
-            if (name.endsWith('.apk') && url.isNotEmpty) {
-              downloadUrl = url;
-              break;
-            }
-          }
-        }
-      }
-
-      final releaseNotes = (data['body'] ?? '').toString().trim();
       if (!context.mounted) return;
 
       await prefs.setString(_prefLastPromptVersion, latestVersion);
@@ -196,6 +183,84 @@ class AppUpdateService {
         channel: _channel,
       ),
     );
+  }
+
+  static Future<Map<String, String>?> _fetchLatestFromWebRedirect() async {
+    HttpClient? client;
+    try {
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+      final request = await client
+          .getUrl(Uri.parse(_latestReleaseWeb))
+          .timeout(const Duration(seconds: 5));
+      request.followRedirects = false;
+      request.headers.set('User-Agent', 'SmartLibraryApp');
+
+      final response = await request.close().timeout(const Duration(seconds: 5));
+      await response.drain<void>();
+      final location = (response.headers.value('location') ?? '').trim();
+      final match = RegExp(r'/releases/tag/([vV]?[0-9]+(?:\.[0-9]+)*)').firstMatch(location);
+      if (match == null) return null;
+
+      final rawTag = match.group(1)!;
+      final version = rawTag.replaceFirst(RegExp(r'^[vV]'), '');
+      if (version.isEmpty) return null;
+
+      return {
+        'version': version,
+        'downloadUrl':
+            'https://github.com/effatshaiba/smart_library/releases/download/$rawTag/app-release.apk',
+      };
+    } catch (_) {
+      return null;
+    } finally {
+      client?.close();
+    }
+  }
+
+  static Future<Map<String, String>?> _fetchLatestFromApi() async {
+    HttpClient? client;
+    try {
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+      final request = await client
+          .getUrl(Uri.parse(_latestReleaseApi))
+          .timeout(const Duration(seconds: 5));
+      request.headers.set('Accept', 'application/vnd.github+json');
+      request.headers.set('User-Agent', 'SmartLibraryApp');
+
+      final response = await request.close().timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return null;
+
+      final bodyText = await response.transform(utf8.decoder).join();
+      final Map<String, dynamic> data = jsonDecode(bodyText);
+      final rawTag = (data['tag_name'] ?? '').toString().trim();
+      final version = rawTag.replaceFirst(RegExp(r'^[vV]'), '');
+      if (version.isEmpty) return null;
+
+      String downloadUrl = _fallbackDownloadUrl;
+      final assets = data['assets'];
+      if (assets is List) {
+        for (final asset in assets) {
+          if (asset is Map) {
+            final name = (asset['name'] ?? '').toString().toLowerCase();
+            final url = (asset['browser_download_url'] ?? '').toString().trim();
+            if (name.endsWith('.apk') && url.isNotEmpty) {
+              downloadUrl = url;
+              break;
+            }
+          }
+        }
+      }
+
+      return {
+        'version': version,
+        'downloadUrl': downloadUrl,
+        'notes': (data['body'] ?? '').toString().trim(),
+      };
+    } catch (_) {
+      return null;
+    } finally {
+      client?.close();
+    }
   }
 
   static bool _isNewerVersion(String latest, String current) {
